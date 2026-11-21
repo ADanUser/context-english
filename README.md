@@ -2,7 +2,7 @@
 
 PWA-тренажёр для изучения английских слов и грамматики на собственных предложениях и текстах. Каждый пользователь имеет отдельные карточки, библиотеку, историю занятий и настройки.
 
-**Рабочий сайт:** [context-english-delta.vercel.app](https://context-english-delta.vercel.app/).
+**Рабочий сайт:** [myowncards.vercel.app](https://myowncards.vercel.app/).
 
 ## Возможности
 
@@ -92,7 +92,7 @@ Safari и установленная PWA могут иметь разные ло
 
 | Ресурс | Значение |
 | --- | --- |
-| Production | `https://context-english-delta.vercel.app` |
+| Production | `https://myowncards.vercel.app` |
 | Vercel | `khaled-ca06/context-english` |
 | Vercel project ID | `prj_ofgAVuSj5v9ydn91kLpA7ZwyEeXf` |
 | Neon project ID | `muddy-dawn-78463921` |
