@@ -41,12 +41,17 @@ export async function migrate(db: DB) {
  CREATE INDEX IF NOT EXISTS context_backups_user ON context_backups(user_id,at);`);
   });
 }
+// Older deployments passed serialized JSON to a driver that serialized it again.
+// Decode those rows on read; new writes bind JSON through text to avoid double encoding.
+export function decodeJson(value: unknown): any {
+  return typeof value === "string" ? JSON.parse(value) : value;
+}
 const entity = (r: any): Entity => ({
   id: r.id,
   kind: r.kind,
   rev: r.rev,
   deleted: r.deleted,
-  data: r.data,
+  data: decodeJson(r.data),
   updatedAt: r.updated_at,
   version: r.version ?? undefined,
 });
@@ -71,7 +76,7 @@ export class CloudStore {
   }
   async put(e: Entity) {
     await this.db.query(
-      `INSERT INTO context_entities(user_id,id,kind,rev,deleted,data,updated_at,version) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(user_id,id) DO UPDATE SET kind=excluded.kind,rev=excluded.rev,deleted=excluded.deleted,data=excluded.data,updated_at=excluded.updated_at,version=excluded.version`,
+      `INSERT INTO context_entities(user_id,id,kind,rev,deleted,data,updated_at,version) VALUES($1,$2,$3,$4,$5,$6::text::jsonb,$7,$8) ON CONFLICT(user_id,id) DO UPDATE SET kind=excluded.kind,rev=excluded.rev,deleted=excluded.deleted,data=excluded.data,updated_at=excluded.updated_at,version=excluded.version`,
       [
         this.userId,
         e.id,
@@ -99,7 +104,7 @@ export class CloudStore {
           [this.userId, op.id],
         );
         if (prior[0]) {
-          results.push(prior[0].result);
+          results.push(decodeJson(prior[0].result));
           continue;
         }
         if (op.kind === "review" && (op.deleted || op.baseRev !== 0))
@@ -162,11 +167,10 @@ export class CloudStore {
           }
         }
         const result = { id: op.id, conflictId };
-        await tx.query("INSERT INTO context_operations VALUES($1,$2,$3)", [
-          this.userId,
-          op.id,
-          JSON.stringify(result),
-        ]);
+        await tx.query(
+          "INSERT INTO context_operations VALUES($1,$2,$3::text::jsonb)",
+          [this.userId, op.id, JSON.stringify(result)],
+        );
         results.push(result);
       }
       return results;
@@ -182,7 +186,7 @@ export class CloudStore {
     );
     if (category === "daily" && existing.length) return;
     await this.db.query(
-      "INSERT INTO context_backups(id,user_id,category,data) VALUES($1,$2,$3,$4)",
+      "INSERT INTO context_backups(id,user_id,category,data) VALUES($1,$2,$3,$4::text::jsonb)",
       [randomUUID(), this.userId, category, JSON.stringify(await this.all())],
     );
     await this.db.query(

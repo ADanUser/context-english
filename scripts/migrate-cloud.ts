@@ -49,11 +49,10 @@ export async function migrateLocal(db: DB, root: string) {
           for (const op of local
             .prepare("SELECT * FROM operations")
             .all() as any[])
-            await tx.query("INSERT INTO context_operations VALUES($1,$2,$3)", [
-              user.id,
-              op.id,
-              op.result,
-            ]);
+            await tx.query(
+              "INSERT INTO context_operations VALUES($1,$2,$3::text::jsonb)",
+              [user.id, op.id, op.result],
+            );
           await store.backup("migration");
         } finally {
           local.close();

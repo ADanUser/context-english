@@ -103,6 +103,23 @@ it("cloud API isolates accounts, persists sessions across instances, retries and
       ).statusCode,
     ).toBe(401);
     const store = new CloudStore(db, a.user.id);
+    // Legacy Postgres.js deployments stored a JSON string inside JSONB.
+    await db.query(
+      "UPDATE context_entities SET data=$1::text::jsonb WHERE user_id=$2 AND id=$3",
+      [JSON.stringify(JSON.stringify(operation.data)), a.user.id, "card"],
+    );
+    expect((await store.get("card"))?.data.meaning).toBe("чай");
+    expect((await pull(a.cookie)).entities[0].data.meaning).toBe("чай");
+    await db.query(
+      "UPDATE context_operations SET result=$1::text::jsonb WHERE user_id=$2 AND id=$3",
+      [
+        JSON.stringify(JSON.stringify({ id: operation.id })),
+        a.user.id,
+        operation.id,
+      ],
+    );
+    expect((await store.push([operation]))[0]).toEqual({ id: operation.id });
+
     await store.push([
       {
         ...operation,

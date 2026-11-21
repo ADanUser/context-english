@@ -9,7 +9,7 @@ import {
 } from "node:crypto";
 import { promisify } from "node:util";
 import { z } from "zod";
-import { CloudStore, migrate, type DB } from "./postgres.js";
+import { CloudStore, decodeJson, migrate, type DB } from "./postgres.js";
 import {
   backupSchema,
   operationSchema,
@@ -225,7 +225,7 @@ export async function createCloudApp(
         kind: r.kind,
         rev: r.rev,
         deleted: r.deleted,
-        data: r.data,
+        data: decodeJson(r.data),
         updatedAt: r.updated_at,
         version: r.version ?? undefined,
       };
