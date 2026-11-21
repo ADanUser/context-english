@@ -119,7 +119,7 @@ npm run build
 npx vercel deploy --prod --yes --scope khaled-ca06
 ```
 
-Сборка: `npm run build`, output: `dist`, runtime: Node.js 24. `vercel.json` задаёт маршруты API, заголовки и cron. Для preview нужна отдельная ветка базы Neon и соответствующий APP_ORIGIN. Автоматическая публикация из GitHub требует Login Connection GitHub в аккаунте Vercel и установленного Vercel GitHub App с доступом к этому репозиторию. После подключения push в feature-ветку создаёт Preview, а push/merge в main — Production. Локальный коммит без push ничего не публикует.
+Сборка: `npm run build`, output: `dist`, runtime: Node.js 24. `vercel.json` задаёт маршруты API, заголовки и cron. Для preview нужна отдельная ветка базы Neon и соответствующий APP_ORIGIN. GitHub подключён к существующему Vercel-проекту: push в feature-ветку создаёт Preview, а push/merge в main — Production. Локальный коммит без push ничего не публикует.
 
 После публикации проверить `/health`, вход, создание карточки и синхронизацию на другом устройстве. `scripts/check-production.ts` проверяет публичные маршруты и защиту API без вывода паролей; если начальный пароль owner уже изменён, проверку входа выполнить вручную.
 
