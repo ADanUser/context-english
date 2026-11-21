@@ -87,7 +87,7 @@ export function queues(
     newToday: Math.min(fresh.length, limit),
   };
 }
-export function intervalLabel(ex: Exercise, rating: number) {
+export function intervalLabel(ex: Exercise, rating: number, locale = "ru-RU") {
   const card = scheduler.next(
     ex.card,
     new Date(),
@@ -95,8 +95,8 @@ export function intervalLabel(ex: Exercise, rating: number) {
   ).card;
   const minutes = Math.max(1, Math.round((+card.due - Date.now()) / 60000));
   return minutes < 60
-    ? `${minutes} мин`
+    ? `${minutes} ${locale.startsWith("en") ? "min" : "мин"}`
     : minutes < 1440
-      ? `${Math.round(minutes / 60)} ч`
-      : `${Math.round(minutes / 1440)} д`;
+      ? `${Math.round(minutes / 60)} ${locale.startsWith("en") ? "h" : "ч"}`
+      : `${Math.round(minutes / 1440)} ${locale.startsWith("en") ? "d" : "д"}`;
 }
