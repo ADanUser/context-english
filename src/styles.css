@@ -1920,3 +1920,41 @@ label {
     justify-self: start;
   }
 }
+
+.language-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--ink);
+  font-size: 13px;
+  white-space: nowrap;
+  order: 1;
+}
+.topbar > .icon-button {
+  order: 2;
+}
+@media (max-width: 600px) {
+  .topbar {
+    gap: 6px;
+    padding: 0 12px;
+  }
+  .language-switch {
+    font-size: 12px;
+    padding: 8px;
+  }
+  .sync-status span {
+    max-width: 95px;
+    font-size: 10px;
+  }
+  .mobile-brand {
+    font-size: 22px;
+  }
+  .topbar > .icon-button {
+    padding: 5px;
+  }
+}

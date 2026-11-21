@@ -8,7 +8,15 @@ export default async function handler(
 ) {
   try {
     const url = process.env.DATABASE_URL;
-    const origin = process.env.APP_ORIGIN;
+    const preview = process.env.VERCEL_ENV === "preview";
+    const origin =
+      preview && process.env.VERCEL_URL
+        ? "https://" + process.env.VERCEL_URL
+        : process.env.APP_ORIGIN;
+    const allowedOrigins =
+      preview && process.env.VERCEL_BRANCH_URL
+        ? ["https://" + process.env.VERCEL_BRANCH_URL]
+        : [];
     if (!url || !origin) {
       res.statusCode = 503;
       res.end(JSON.stringify({ error: "Сервер ещё не настроен" }));
@@ -16,7 +24,7 @@ export default async function handler(
     }
     if (!app) {
       const db = connect(url);
-      app = createCloudApp(db, origin)
+      app = createCloudApp(db, origin, { allowedOrigins })
         .then(async (instance) => {
           await instance.ready();
           return instance;

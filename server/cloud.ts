@@ -10,14 +10,22 @@ import {
 import { promisify } from "node:util";
 import { z } from "zod";
 import { CloudStore, migrate, type DB } from "./postgres.js";
-import { backupSchema, operationSchema, validateData } from "../shared/model.js";
+import {
+  backupSchema,
+  operationSchema,
+  validateData,
+} from "../shared/model.js";
 const scrypt = promisify(scryptCallback);
 const hash = (v: string) => createHash("sha256").update(v).digest("hex");
 export async function createCloudApp(
   db: DB,
   origin: string,
-  { test = false }: { test?: boolean } = {},
+  {
+    test = false,
+    allowedOrigins = [],
+  }: { test?: boolean; allowedOrigins?: string[] } = {},
 ) {
+  const trustedOrigins = new Set([origin, ...allowedOrigins]);
   await migrate(db);
   const app = Fastify({ bodyLimit: 4 * 1024 * 1024, trustProxy: true });
   await app.register(cookie);
@@ -42,7 +50,10 @@ export async function createCloudApp(
         return reply.code(401).send({ error: "Нет доступа" });
       return;
     }
-    if (!["GET", "HEAD"].includes(req.method) && req.headers.origin !== origin)
+    if (
+      !["GET", "HEAD"].includes(req.method) &&
+      !trustedOrigins.has(req.headers.origin ?? " ")
+    )
       return reply.code(403).send({ error: "Недопустимый источник запроса" });
     if (
       ["/api/auth/login", "/api/auth/register"].includes(req.url.split("?")[0])

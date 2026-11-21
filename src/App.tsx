@@ -1,3 +1,4 @@
+import { useI18n } from "./i18n";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useRegisterSW } from "virtual:pwa-register/react";
@@ -76,6 +77,7 @@ function Modal({
   children: ReactNode;
   onClose: () => void;
 }) {
+  const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     ref.current?.showModal();
@@ -90,7 +92,11 @@ function Modal({
     >
       <div className="modal-head">
         <h2>{title}</h2>
-        <button className="icon-button" aria-label="Закрыть" onClick={onClose}>
+        <button
+          className="icon-button"
+          aria-label={t("Закрыть")}
+          onClick={onClose}
+        >
           <X size={20} />
         </button>
       </div>
@@ -108,15 +114,24 @@ function Sentence({ note, hidden = false }: { note: Note; hidden?: boolean }) {
   );
 }
 export default function App() {
+  const { t, errorText, locale, language } = useI18n();
+  useEffect(() => {
+    document.documentElement.lang = language;
+    document.title =
+      language === "en"
+        ? "Context — English in context"
+        : "Context — английский в контексте";
+  }, [language]);
   const entities = useLiveQuery(() => db.entities.toArray(), []) ?? [];
   const meta = useLiveQuery(() => db.meta.toArray(), []) ?? [];
   const pending = useLiveQuery(() => db.outbox.count(), []) ?? 0;
   const get = (key: string) => meta.find((m) => m.key === key)?.value;
   const settings = settingsOf(entities);
   const [page, setPage] = useState<Page>("today");
-  const [editor, setEditor] = useState<{ note: Note; id?: string } | null>(
-    null,
-  );
+  const [editor, setEditor] = useState<{
+    note: Note;
+    id?: string;
+  } | null>(null);
   const [session, setSession] = useState<"word" | "grammar" | null>(null);
   const [login, setLogin] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
@@ -207,7 +222,7 @@ export default function App() {
           </span>
           context<span className="brand-dot">.</span>
         </a>
-        <div className="side-caption">АНГЛИЙСКИЙ В КОНТЕКСТЕ</div>
+        <div className="side-caption">{t("АНГЛИЙСКИЙ В КОНТЕКСТЕ")}</div>
         <nav>
           {nav.map((n) => (
             <button
@@ -219,7 +234,7 @@ export default function App() {
               }}
             >
               <n.icon size={20} />
-              <span>{n.name}</span>
+              <span>{t(n.name)}</span>
               {n.id === "today" &&
                 word.available.length + grammar.available.length > 0 && (
                   <small>
@@ -232,27 +247,29 @@ export default function App() {
         <div className="side-note">
           <Leaf size={22} />
           <p>
-            Немного каждый день.
+            {t("Немного каждый день.")}
             <br />
-            <strong>И слова остаются с тобой.</strong>
+            <strong>{t("И слова остаются с тобой.")}</strong>
           </p>
         </div>
         <div className="profile">
           <div className="avatar">A2</div>
           <div>
-            <strong>{activeUser?.username ?? "Мой английский"}</strong>
-            <span>Личное пространство</span>
+            <strong>{activeUser?.username ?? t("Мой английский")}</strong>
+            <span>{t("Личное пространство")}</span>
           </div>
         </div>
       </aside>
       <div className="main-wrap">
         <header className="topbar">
+          <LanguageSwitch />
           <span className="mobile-brand">
             context<span>.</span>
           </span>
           <span className="breadcrumb">
-            Моё пространство <ChevronRight size={14} />{" "}
-            {nav.find((n) => n.id === page)?.name}
+            {t("Моё пространство ")}
+            <ChevronRight size={14} />{" "}
+            {t(nav.find((n) => n.id === page)?.name ?? "")}
           </span>
           <button
             className="sync-status"
@@ -267,19 +284,19 @@ export default function App() {
             )}
             <span>
               {!online
-                ? "Без интернета"
+                ? t("Без интернета")
                 : get("needLogin")
-                  ? "Войти для синхронизации"
+                  ? t("Войти для синхронизации")
                   : pending
-                    ? `${pending} не отправлено`
+                    ? t("{0} не отправлено", [pending])
                     : get("lastSync")
-                      ? "Сохранено на сервере"
-                      : "Подключить синхронизацию"}
+                      ? t("Сохранено на сервере")
+                      : t("Подключить синхронизацию")}
             </span>
           </button>
           <button
             className="icon-button"
-            aria-label="Переключить тему"
+            aria-label={t("Переключить тему")}
             onClick={() =>
               void act(() =>
                 save(
@@ -307,22 +324,24 @@ export default function App() {
           {!initialized && (
             <div className="connect-banner">
               <div>
-                <strong>Твоё личное место для английского</strong>
+                <strong>{t("Твоё личное место для английского")}</strong>
                 <span>
-                  Войди, чтобы загрузить библиотеку и подготовить её для занятий
-                  офлайн.
+                  {t(
+                    "Войди, чтобы загрузить библиотеку и подготовить её для занятий офлайн.",
+                  )}
                 </span>
               </div>
               <button className="button small" onClick={() => setLogin(true)}>
-                <LogIn size={16} /> Войти
+                <LogIn size={16} />
+                {t(" Войти")}
               </button>
             </div>
           )}
           {initialized && get("needLogin") && (
             <div className="alert">
-              Сессия истекла. Заниматься можно дальше —{" "}
+              {t("Сессия истекла. Заниматься можно дальше —")}{" "}
               <button onClick={() => setLogin(true)}>
-                войди для отправки результатов
+                {t("войди для отправки результатов")}
               </button>
               .
             </div>
@@ -348,32 +367,41 @@ export default function App() {
                 <>
                   <div className="page-heading">
                     <div>
-                      <div className="eyebrow">ТВОЙ ЕЖЕДНЕВНЫЙ РИТУАЛ</div>
+                      <div className="eyebrow">
+                        {t("ТВОЙ ЕЖЕДНЕВНЫЙ РИТУАЛ")}
+                      </div>
                       <h1>
-                        Слова становятся своими<span>.</span>
+                        {t("Слова становятся своими")}
+                        <span>.</span>
                       </h1>
-                      <p>Вспоминай в контексте. Используй в жизни.</p>
+                      <p>{t("Вспоминай в контексте. Используй в жизни.")}</p>
                     </div>
                     <button className="button" onClick={() => add()}>
-                      <Plus size={18} /> Добавить карточку
+                      <Plus size={18} />
+                      {t(" Добавить карточку")}
                     </button>
                   </div>
                   <section className="hero">
                     <div className="hero-copy">
                       <div className="pill">
-                        <span /> МАЛЕНЬКИЙ ШАГ СЕГОДНЯ
+                        <span />
+                        {t(" МАЛЕНЬКИЙ ШАГ СЕГОДНЯ")}
                       </div>
                       <h2>
                         {word.available.length + grammar.available.length
-                          ? "Вернём слова\nв память?"
+                          ? t("Вернём слова\nв память?")
                           : notes.length
-                            ? "Хороший момент\nдля нового слова."
-                            : "Каждое слово —\nчасть твоей истории."}
+                            ? t("Хороший момент\nдля нового слова.")
+                            : t("Каждое слово —\nчасть твоей истории.")}
                       </h2>
                       <p>
                         {notes.length
-                          ? "Несколько минут с твоими предложениями — и английский становится немного ближе."
-                          : "Сохрани предложение, которое встретилось тебе сегодня. Мы поможем к нему вернуться."}
+                          ? t(
+                              "Несколько минут с твоими предложениями — и английский становится немного ближе.",
+                            )
+                          : t(
+                              "Сохрани предложение, которое встретилось тебе сегодня. Мы поможем к нему вернуться.",
+                            )}
                       </p>
                       <button
                         className="button lime"
@@ -386,13 +414,13 @@ export default function App() {
                         }
                       >
                         {word.available.length + grammar.available.length
-                          ? "Начать повторение"
+                          ? t("Начать повторение")
                           : notes.length
-                            ? "Добавить новое слово"
-                            : "Создать первую карточку"}
+                            ? t("Добавить новое слово")
+                            : t("Создать первую карточку")}
                       </button>
                       <span className="hero-meta">
-                        В своём темпе · Без лишней спешки
+                        {t("В своём темпе · Без лишней спешки")}
                       </span>
                     </div>
                     <div className="hero-art" aria-hidden="true">
@@ -404,7 +432,7 @@ export default function App() {
                       <div className="sample-card back" />
                       <div className="sample-card">
                         <div className="sample-top">
-                          <span>СЛОВО В КОНТЕКСТЕ</span>
+                          <span>{t("СЛОВО В КОНТЕКСТЕ")}</span>
                           <BookOpen size={16} />
                         </div>
                         <p>
@@ -415,7 +443,7 @@ export default function App() {
                           every day.
                         </p>
                         <div className="sample-divider" />
-                        <span>прогресс · движение вперёд</span>
+                        <span>{t("прогресс · движение вперёд")}</span>
                         <div className="sample-foot">
                           <i />
                           <i />
@@ -433,7 +461,7 @@ export default function App() {
                       </span>
                       <div>
                         <strong>{notes.length}</strong>
-                        <span>карточек в коллекции</span>
+                        <span>{t("карточек в коллекции")}</span>
                       </div>
                     </div>
                     <div>
@@ -442,7 +470,7 @@ export default function App() {
                       </span>
                       <div>
                         <strong>{done}</strong>
-                        <span>повторений сегодня</span>
+                        <span>{t("повторений сегодня")}</span>
                       </div>
                     </div>
                     <div>
@@ -453,28 +481,30 @@ export default function App() {
                         <strong>
                           {active.filter((e) => e.kind === "text").length}
                         </strong>
-                        <span>сохранённых текстов</span>
+                        <span>{t("сохранённых текстов")}</span>
                       </div>
                     </div>
                   </div>
                   <div className="section-heading">
-                    <h2>Твои занятия</h2>
-                    <span>Один контекст — одно открытие</span>
+                    <h2>{t("Твои занятия")}</h2>
+                    <span>{t("Один контекст — одно открытие")}</span>
                   </div>
                   <div className="queue-grid">
                     {[
                       {
                         type: "word" as const,
-                        title: "Слова и выражения",
-                        sub: "Вспоминай нужные слова в знакомых предложениях.",
+                        title: t("Слова и выражения"),
+                        sub: t(
+                          "Вспоминай нужные слова в знакомых предложениях.",
+                        ),
                         q: word,
                         Icon: Layers,
                         color: "green",
                       },
                       {
                         type: "grammar" as const,
-                        title: "Грамматика в контексте",
-                        sub: "Замечай, как устроен язык, на своих примерах.",
+                        title: t("Грамматика в контексте"),
+                        sub: t("Замечай, как устроен язык, на своих примерах."),
                         q: grammar,
                         Icon: GraduationCap,
                         color: "purple",
@@ -493,10 +523,12 @@ export default function App() {
                         <p>{sub}</p>
                         <div className="queue-counts">
                           <span>
-                            <strong>{q.reviews.length}</strong> повторить
+                            <strong>{q.reviews.length}</strong>
+                            {t(" повторить")}
                           </span>
                           <span>
-                            <strong>{q.newToday}</strong> новых сегодня
+                            <strong>{q.newToday}</strong>
+                            {t(" новых сегодня")}
                           </span>
                         </div>
                         <button
@@ -506,8 +538,8 @@ export default function App() {
                           }
                         >
                           {q.available.length
-                            ? "Начать занятие"
-                            : "Добавить карточку"}
+                            ? t("Начать занятие")
+                            : t("Добавить карточку")}
                         </button>
                       </article>
                     ))}
@@ -517,22 +549,25 @@ export default function App() {
                       <BookOpen size={27} />
                     </span>
                     <div>
-                      <h3>Лучшие слова — из твоих текстов</h3>
+                      <h3>{t("Лучшие слова — из твоих текстов")}</h3>
                       <p>
-                        Добавь отрывок из статьи, книги или переписки и сохрани
-                        то, что хочется запомнить.
+                        {t(
+                          "Добавь отрывок из статьи, книги или переписки и сохрани то, что хочется запомнить.",
+                        )}
                       </p>
                     </div>
                     <button
                       onClick={() => setPage("texts")}
                       className="text-button"
                     >
-                      К текстам
+                      {t("К текстам")}
                     </button>
                   </section>
                   <div className="footer-note">
-                    <Leaf size={14} /> Не нужно запоминать всё. Начни с того,
-                    что пригодится тебе.
+                    <Leaf size={14} />
+                    {t(
+                      " Не нужно запоминать всё. Начни с того, что пригодится тебе.",
+                    )}
                   </div>
                 </>
               )}
@@ -571,17 +606,17 @@ export default function App() {
           )}
           {needRefresh && (
             <div className="update-banner">
-              Доступна новая версия.{" "}
+              {t("Доступна новая версия.")}{" "}
               <button
                 onClick={() =>
                   void act(async () => {
                     if (await db.outbox.count())
-                      throw new Error("Сначала синхронизируйте изменения");
+                      throw new Error(t("Сначала синхронизируйте изменения"));
                     await updateServiceWorker(true);
                   })
                 }
               >
-                Обновить после занятия
+                {t("Обновить после занятия")}
               </button>
             </div>
           )}
@@ -598,13 +633,13 @@ export default function App() {
             }}
           >
             <n.icon size={20} />
-            <span>{n.name}</span>
+            <span>{t(n.name)}</span>
           </button>
         ))}
       </nav>
       {editor && (
         <Modal
-          title={editor.id ? "Изменить карточку" : "Новая карточка"}
+          title={editor.id ? t("Изменить карточку") : t("Новая карточка")}
           onClose={() => setEditor(null)}
         >
           <NoteEditor
@@ -612,17 +647,17 @@ export default function App() {
             onSave={async (n) => {
               await save("note", n, editor.id);
               setEditor(null);
-              setNotice("Карточка сохранена");
+              setNotice(t("Карточка сохранена"));
             }}
           />
         </Modal>
       )}
       {login && (
-        <Modal title="Твоё пространство" onClose={() => setLogin(false)}>
+        <Modal title={t("Твоё пространство")} onClose={() => setLogin(false)}>
           <Login
             onDone={() => {
               setLogin(false);
-              setNotice("Библиотека синхронизирована");
+              setNotice(t("Библиотека синхронизирована"));
             }}
           />
         </Modal>
@@ -630,8 +665,11 @@ export default function App() {
       {notice && (
         <div className="toast" role="status">
           <CheckCircle2 size={18} />
-          {notice}
-          <button aria-label="Скрыть уведомление" onClick={() => setNotice("")}>
+          {errorText(notice)}
+          <button
+            aria-label={t("Скрыть уведомление")}
+            onClick={() => setNotice("")}
+          >
             <X size={16} />
           </button>
         </div>
@@ -640,6 +678,7 @@ export default function App() {
   );
 }
 function Login({ onDone }: { onDone: () => void }) {
+  const { t, errorText } = useI18n();
   const [username, setUsername] = useState(activeUser?.username ?? "");
   const [register, setRegister] = useState(false);
   const [password, setPassword] = useState("");
@@ -681,22 +720,23 @@ function Login({ onDone }: { onDone: () => void }) {
       }}
     >
       <p className="muted">
-        У каждого аккаунта свои карточки, тексты и прогресс. Для существующей
-        личной библиотеки используй логин owner.
+        {t(
+          "У каждого аккаунта свои карточки, тексты и прогресс. Для существующей личной библиотеки используй логин owner.",
+        )}
       </p>
       <label>
-        Логин
+        {t("Логин")}
         <input
           autoComplete="username"
           required
           pattern="[a-zA-Z0-9_-]{3,40}"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
-          placeholder="Например, alex"
+          placeholder={t("Например, alex")}
         />
       </label>
       <label>
-        Пароль
+        {t("Пароль")}
         <input
           type="password"
           autoComplete={register ? "new-password" : "current-password"}
@@ -707,13 +747,13 @@ function Login({ onDone }: { onDone: () => void }) {
           autoFocus
         />
       </label>
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error">{errorText(error)}</p>}
       <button className="button full" disabled={busy}>
         {busy
-          ? "Подключаемся…"
+          ? t("Подключаемся…")
           : register
-            ? "Создать аккаунт"
-            : "Войти и синхронизировать"}
+            ? t("Создать аккаунт")
+            : t("Войти и синхронизировать")}
       </button>
       <button
         type="button"
@@ -725,8 +765,8 @@ function Login({ onDone }: { onDone: () => void }) {
         }}
       >
         {register
-          ? "Уже есть аккаунт? Войти"
-          : "Нет аккаунта? Зарегистрироваться"}
+          ? t("Уже есть аккаунт? Войти")
+          : t("Нет аккаунта? Зарегистрироваться")}
       </button>
     </form>
   );
@@ -738,6 +778,7 @@ function NoteEditor({
   initial: Note;
   onSave: (n: Note) => Promise<void>;
 }) {
+  const { t, errorText } = useI18n();
   const [n, setN] = useState(initial);
   const [tagInput, setTagInput] = useState(initial.tags.join(", "));
   const [error, setError] = useState("");
@@ -776,18 +817,18 @@ function NoteEditor({
           className={n.type === "word" ? "active" : ""}
           onClick={() => update({ type: "word" })}
         >
-          Слово или выражение
+          {t("Слово или выражение")}
         </button>
         <button
           type="button"
           className={n.type === "grammar" ? "active" : ""}
           onClick={() => update({ type: "grammar", recognition: false })}
         >
-          Грамматика
+          {t("Грамматика")}
         </button>
       </div>
       <label>
-        Предложение на английском
+        {t("Предложение на английском")}
         <textarea
           rows={3}
           required
@@ -804,34 +845,39 @@ function NoteEditor({
         />
       </label>
       <p className="field-help">
-        Выдели в предложении слово или выражение, которое нужно вспомнить.
+        {t(
+          "Выдели в предложении слово или выражение, которое нужно вспомнить.",
+        )}
       </p>
       <div className="selection-info">
         {selected ? (
           <>
-            <Check size={16} /> Выбрано: <strong>{selected}</strong>
+            <Check size={16} />
+            {t(" Выбрано: ")}
+            <strong>{selected}</strong>
           </>
         ) : (
-          <>Выделенный фрагмент появится здесь</>
+          <>{t("Выделенный фрагмент появится здесь")}</>
         )}
       </div>
       <label>
         {n.type === "word"
-          ? "Значение / подсказка по-русски"
-          : "Подсказка к упражнению"}
+          ? t("Значение / подсказка по-русски")
+          : t("Подсказка к упражнению")}
         <input
           required
           value={n.meaning}
           onChange={(e) => update({ meaning: e.target.value })}
           placeholder={
             n.type === "word"
-              ? "пропустил, не присутствовал"
-              : "с какого момента"
+              ? t("пропустил, не присутствовал")
+              : t("с какого момента")
           }
         />
       </label>
       <label>
-        Перевод предложения <span>необязательно</span>
+        {t("Перевод предложения ")}
+        <span>{t("необязательно")}</span>
         <textarea
           rows={2}
           value={n.translation}
@@ -839,28 +885,33 @@ function NoteEditor({
         />
       </label>
       <label>
-        {n.type === "grammar" ? "Короткое объяснение правила" : "Заметка"}
+        {n.type === "grammar" ? t("Короткое объяснение правила") : t("Заметка")}
         <textarea
           rows={2}
+          aria-label={
+            n.type === "grammar"
+              ? t("Короткое объяснение правила")
+              : t("Заметка")
+          }
           value={n.explanation}
           onChange={(e) => update({ explanation: e.target.value })}
         />
       </label>
       <div className="form-row">
         <label>
-          Теги через запятую
+          {t("Теги через запятую")}
           <input
             value={tagInput}
             onChange={(e) => setTagInput(e.target.value)}
-            placeholder="работа, фразовые глаголы"
+            placeholder={t("работа, фразовые глаголы")}
           />
         </label>
         <label>
-          Источник
+          {t("Источник")}
           <input
             value={n.source}
             onChange={(e) => update({ source: e.target.value })}
-            placeholder="Ссылка или название"
+            placeholder={t("Ссылка или название")}
           />
         </label>
       </div>
@@ -871,21 +922,21 @@ function NoteEditor({
             checked={n.recognition}
             onChange={(e) => update({ recognition: e.target.checked })}
           />{" "}
-          Добавить отдельное упражнение на понимание значения
+          {t("Добавить отдельное упражнение на понимание значения")}
         </label>
       )}
       {selected && (
         <div className="preview">
-          <div className="eyebrow">ТАК БУДЕТ ВЫГЛЯДЕТЬ КАРТОЧКА</div>
+          <div className="eyebrow">{t("ТАК БУДЕТ ВЫГЛЯДЕТЬ КАРТОЧКА")}</div>
           <p>
             <Sentence note={n} hidden />
           </p>
           <small>{n.meaning}</small>
         </div>
       )}
-      {error && <p className="error">{error}</p>}
+      {error && <p className="error">{errorText(error)}</p>}
       <button className="button full" disabled={busy}>
-        {busy ? "Сохраняем…" : "Сохранить карточку"}
+        {busy ? t("Сохраняем…") : t("Сохранить карточку")}
       </button>
     </form>
   );
@@ -903,6 +954,7 @@ function Study({
   onClose: () => void;
   act: Action;
 }) {
+  const { t, locale } = useI18n();
   const [revealed, setRevealed] = useState(false);
   const [count, setCount] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -920,15 +972,17 @@ function Study({
         <span className="complete-icon">
           <Check size={40} />
         </span>
-        <div className="eyebrow">МОЖНО ВЫДОХНУТЬ</div>
-        <h1>На сейчас всё!</h1>
+        <div className="eyebrow">{t("МОЖНО ВЫДОХНУТЬ")}</div>
+        <h1>{t("На сейчас всё!")}</h1>
         <p>
-          В этом занятии: {count} повторений.
+          {t("В этом занятии: ")}
+          {count}
+          {t(" повторений.")}
           <br />
-          Следующие карточки появятся, когда подойдёт время.
+          {t("Следующие карточки появятся, когда подойдёт время.")}
         </p>
         <button className="button" onClick={onClose}>
-          Вернуться на главную
+          {t("Вернуться на главную")}
         </button>
       </div>
     );
@@ -936,19 +990,24 @@ function Study({
   return (
     <div className="study-wrap">
       <button className="text-button" onClick={onClose}>
-        Завершить занятие
+        {t("Завершить занятие")}
       </button>
       <div className="study-meta">
-        <span>{type === "word" ? "СЛОВА И ВЫРАЖЕНИЯ" : "ГРАММАТИКА"}</span>
         <span>
-          Сделано {count} · В очереди {q.available.length}
+          {type === "word" ? t("СЛОВА И ВЫРАЖЕНИЯ") : t("ГРАММАТИКА")}
+        </span>
+        <span>
+          {t("Сделано ")}
+          {count}
+          {t(" · В очереди ")}
+          {q.available.length}
         </span>
       </div>
       <article className="study-card">
         <span className="tag">
           {ex.mode === "cloze"
-            ? "Вспомни пропущенное"
-            : "Вспомни значение выделенного"}
+            ? t("Вспомни пропущенное")
+            : t("Вспомни значение выделенного")}
         </span>
         <p className="study-sentence">
           <Sentence note={n} hidden={ex.mode === "cloze" && !revealed} />
@@ -968,7 +1027,12 @@ function Study({
                 <span>{n.explanation}</span>
               </div>
             )}
-            {n.source && <small className="muted">Источник: {n.source}</small>}
+            {n.source && (
+              <small className="muted">
+                {t("Источник: ")}
+                {n.source}
+              </small>
+            )}
           </div>
         )}
       </article>
@@ -977,40 +1041,44 @@ function Study({
           className="button full reveal"
           onClick={() => setRevealed(true)}
         >
-          Показать ответ
+          {t("Показать ответ")}
         </button>
       ) : (
         <>
-          <p className="rating-label">Насколько легко получилось вспомнить?</p>
+          <p className="rating-label">
+            {t("Насколько легко получилось вспомнить?")}
+          </p>
           <div className="ratings">
-            {["Не вспомнил", "Трудно", "Хорошо", "Легко"].map((label, i) => (
-              <button
-                key={label}
-                disabled={busy}
-                onClick={() =>
-                  void act(async () => {
-                    setBusy(true);
-                    try {
-                      await save("review", {
-                        noteId: ex.note.id,
-                        mode: ex.mode,
-                        type,
-                        rating: i + 1,
-                        at: new Date().toISOString(),
-                      });
-                      setCount((c) => c + 1);
-                      setRevealed(false);
-                      setTick(Date.now());
-                    } finally {
-                      setBusy(false);
-                    }
-                  })
-                }
-              >
-                <strong>{label}</strong>
-                <span>{intervalLabel(ex, i + 1)}</span>
-              </button>
-            ))}
+            {[t("Не вспомнил"), t("Трудно"), t("Хорошо"), t("Легко")].map(
+              (label, i) => (
+                <button
+                  key={label}
+                  disabled={busy}
+                  onClick={() =>
+                    void act(async () => {
+                      setBusy(true);
+                      try {
+                        await save("review", {
+                          noteId: ex.note.id,
+                          mode: ex.mode,
+                          type,
+                          rating: i + 1,
+                          at: new Date().toISOString(),
+                        });
+                        setCount((c) => c + 1);
+                        setRevealed(false);
+                        setTick(Date.now());
+                      } finally {
+                        setBusy(false);
+                      }
+                    })
+                  }
+                >
+                  <strong>{label}</strong>
+                  <span>{intervalLabel(ex, i + 1, locale)}</span>
+                </button>
+              ),
+            )}
           </div>
         </>
       )}
@@ -1029,6 +1097,7 @@ function Library({
   onAdd: (t?: "word" | "grammar") => void;
   act: Action;
 }) {
+  const { t } = useI18n();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [tag, setTag] = useState("");
@@ -1054,42 +1123,47 @@ function Library({
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">ТВОЯ КОЛЛЕКЦИЯ</div>
+          <div className="eyebrow">{t("ТВОЯ КОЛЛЕКЦИЯ")}</div>
           <h1>
-            Слова с историей<span>.</span>
+            {t("Слова с историей")}
+            <span>.</span>
           </h1>
-          <p>{notes.length} карточек из твоей жизни.</p>
+          <p>
+            {notes.length}
+            {t(" карточек из твоей жизни.")}
+          </p>
         </div>
         <button className="button" onClick={() => onAdd()}>
-          <Plus size={18} /> Добавить карточку
+          <Plus size={18} />
+          {t(" Добавить карточку")}
         </button>
       </div>
       <div className="filters">
         <div className="search">
           <Search size={18} />
           <input
-            aria-label="Поиск карточек"
-            placeholder="Слово, предложение или перевод"
+            aria-label={t("Поиск карточек")}
+            placeholder={t("Слово, предложение или перевод")}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
         </div>
         <select
-          aria-label="Тип карточек"
+          aria-label={t("Тип карточек")}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
         >
-          <option value="all">Все карточки</option>
-          <option value="word">Слова</option>
-          <option value="grammar">Грамматика</option>
-          <option value="paused">На паузе</option>
+          <option value="all">{t("Все карточки")}</option>
+          <option value="word">{t("Слова")}</option>
+          <option value="grammar">{t("Грамматика")}</option>
+          <option value="paused">{t("На паузе")}</option>
         </select>
         <select
-          aria-label="Тег"
+          aria-label={t("Тег")}
           value={tag}
           onChange={(e) => setTag(e.target.value)}
         >
-          <option value="">Все теги</option>
+          <option value="">{t("Все теги")}</option>
           {tags.map((t) => (
             <option key={t}>{t}</option>
           ))}
@@ -1100,13 +1174,15 @@ function Library({
           icon={<Layers />}
           title={
             notes.length
-              ? "Ничего не нашлось"
-              : "Коллекция начинается с одного слова"
+              ? t("Ничего не нашлось")
+              : t("Коллекция начинается с одного слова")
           }
           text={
             notes.length
-              ? "Попробуй другой запрос или убери фильтры."
-              : "Сохрани знакомое предложение и выбери выражение, которое хочется запомнить."
+              ? t("Попробуй другой запрос или убери фильтры.")
+              : t(
+                  "Сохрани знакомое предложение и выбери выражение, которое хочется запомнить.",
+                )
           }
         />
       ) : (
@@ -1115,19 +1191,21 @@ function Library({
             <article className="note-card" key={e.id}>
               <div className="queue-top">
                 <span className="tag">
-                  {e.data.type === "word" ? "СЛОВО" : "ГРАММАТИКА"}
-                  {e.data.paused ? " · ПАУЗА" : ""}
+                  {e.data.type === "word" ? t("СЛОВО") : t("ГРАММАТИКА")}
+                  {e.data.paused ? t(" · ПАУЗА") : ""}
                 </span>
                 <div className="inline-actions">
                   <button
-                    aria-label="Редактировать карточку"
+                    aria-label={t("Редактировать карточку")}
                     onClick={() => onEdit(e)}
                   >
                     <PenLine size={16} />
                   </button>
                   <button
                     aria-label={
-                      e.data.paused ? "Продолжить повторение" : "Приостановить"
+                      e.data.paused
+                        ? t("Продолжить повторение")
+                        : t("Приостановить")
                     }
                     onClick={() =>
                       void act(() =>
@@ -1142,7 +1220,7 @@ function Library({
                     {e.data.paused ? <Play size={16} /> : <Pause size={16} />}
                   </button>
                   <button
-                    aria-label="Удалить карточку"
+                    aria-label={t("Удалить карточку")}
                     onClick={() => setDeleting(e)}
                   >
                     <Trash2 size={16} />
@@ -1163,10 +1241,11 @@ function Library({
         </div>
       )}
       {deleting && (
-        <Modal title="Удалить карточку?" onClose={() => setDeleting(null)}>
+        <Modal title={t("Удалить карточку?")} onClose={() => setDeleting(null)}>
           <p>
-            Она исчезнет из библиотеки на всех устройствах после синхронизации.
-            История повторений сохранится.
+            {t(
+              "Она исчезнет из библиотеки на всех устройствах после синхронизации. История повторений сохранится.",
+            )}
           </p>
           <button
             className="button danger full"
@@ -1174,10 +1253,10 @@ function Library({
               void act(async () => {
                 await save("note", deleting.data, deleting.id, true);
                 setDeleting(null);
-              }, "Карточка удалена")
+              }, t("Карточка удалена"))
             }
           >
-            Удалить карточку
+            {t("Удалить карточку")}
           </button>
         </Modal>
       )}
@@ -1210,9 +1289,11 @@ function Texts({
   onCard: (n: Note) => void;
   act: Action;
 }) {
-  const [editing, setEditing] = useState<{ id?: string; data: Reading } | null>(
-    null,
-  );
+  const { t } = useI18n();
+  const [editing, setEditing] = useState<{
+    id?: string;
+    data: Reading;
+  } | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [selection, setSelection] = useState<{
     sentence: string;
@@ -1262,21 +1343,22 @@ function Texts({
                 setSelection(null);
               }}
             >
-              Все тексты
+              {t("Все тексты")}
             </button>
             <h1>{current.data.title}</h1>
-            <p>{current.data.source || "Твой текст для новых открытий"}</p>
+            <p>{current.data.source || t("Твой текст для новых открытий")}</p>
           </div>
           <div className="inline-actions">
             <button
               className="button secondary"
               onClick={() => setEditing({ id: current.id, data: current.data })}
             >
-              <PenLine size={16} /> Изменить
+              <PenLine size={16} />
+              {t(" Изменить")}
             </button>
             <button
               className="icon-button"
-              aria-label="Удалить текст"
+              aria-label={t("Удалить текст")}
               onClick={() => setDeleting(true)}
             >
               <Trash2 size={18} />
@@ -1284,8 +1366,8 @@ function Texts({
           </div>
         </div>
         <div className="reader-hint">
-          <PenLine size={18} /> Выдели слово или выражение, чтобы создать
-          карточку.
+          <PenLine size={18} />
+          {t(" Выдели слово или выражение, чтобы создать карточку.")}
         </div>
         <div
           ref={reader}
@@ -1310,7 +1392,9 @@ function Texts({
           }}
         >
           <Plus size={18} />{" "}
-          {selection ? "Карточка из выделенного" : "Сначала выдели выражение"}
+          {selection
+            ? t("Карточка из выделенного")
+            : t("Сначала выдели выражение")}
         </button>
         {editing && (
           <TextEditor
@@ -1324,8 +1408,8 @@ function Texts({
           />
         )}
         {deleting && (
-          <Modal title="Удалить текст?" onClose={() => setDeleting(false)}>
-            <p>Созданные из него карточки останутся в библиотеке.</p>
+          <Modal title={t("Удалить текст?")} onClose={() => setDeleting(false)}>
+            <p>{t("Созданные из него карточки останутся в библиотеке.")}</p>
             <button
               className="button danger full"
               onClick={() =>
@@ -1336,7 +1420,7 @@ function Texts({
                 })
               }
             >
-              Удалить текст
+              {t("Удалить текст")}
             </button>
           </Modal>
         )}
@@ -1346,11 +1430,12 @@ function Texts({
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">ЧИТАЙ ТО, ЧТО ИНТЕРЕСНО</div>
+          <div className="eyebrow">{t("ЧИТАЙ ТО, ЧТО ИНТЕРЕСНО")}</div>
           <h1>
-            Тексты, полные открытий<span>.</span>
+            {t("Тексты, полные открытий")}
+            <span>.</span>
           </h1>
-          <p>Твоя небольшая библиотека живого английского.</p>
+          <p>{t("Твоя небольшая библиотека живого английского.")}</p>
         </div>
         <button
           className="button"
@@ -1358,14 +1443,17 @@ function Texts({
             setEditing({ data: { title: "", body: "", source: "" } })
           }
         >
-          <Plus size={18} /> Добавить текст
+          <Plus size={18} />
+          {t(" Добавить текст")}
         </button>
       </div>
       {!texts.length ? (
         <Empty
           icon={<BookOpen />}
-          title="Начни с небольшого отрывка"
-          text="Статья, история или сообщение — вставь текст и собирай новые выражения прямо во время чтения."
+          title={t("Начни с небольшого отрывка")}
+          text={t(
+            "Статья, история или сообщение — вставь текст и собирай новые выражения прямо во время чтения.",
+          )}
         />
       ) : (
         <div className="library-grid">
@@ -1385,7 +1473,8 @@ function Texts({
                 {e.data.body.length > 180 ? "…" : ""}
               </p>
               <div>
-                {e.data.body.trim().split(/\s+/).length} слов{" "}
+                {e.data.body.trim().split(/\s+/).length}
+                {t(" слов")}{" "}
                 <span>
                   {
                     entities.filter(
@@ -1395,7 +1484,7 @@ function Texts({
                         n.data.textId === e.id,
                     ).length
                   }{" "}
-                  карточек
+                  {t("карточек")}
                 </span>
               </div>
             </button>
@@ -1421,16 +1510,20 @@ function TextEditor({
   onClose,
   onSave,
 }: {
-  editing: { id?: string; data: Reading };
+  editing: {
+    id?: string;
+    data: Reading;
+  };
   onClose: () => void;
   onSave: (d: Reading) => Promise<void>;
 }) {
+  const { t, errorText } = useI18n();
   const [d, setD] = useState(editing.data);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return (
     <Modal
-      title={editing.id ? "Изменить текст" : "Добавить текст"}
+      title={editing.id ? t("Изменить текст") : t("Добавить текст")}
       onClose={onClose}
     >
       <form
@@ -1447,7 +1540,7 @@ function TextEditor({
         }}
       >
         <label>
-          Название
+          {t("Название")}
           <input
             required
             value={d.title}
@@ -1455,25 +1548,26 @@ function TextEditor({
           />
         </label>
         <label>
-          Текст на английском
+          {t("Текст на английском")}
           <textarea
             rows={10}
             required
             value={d.body}
             onChange={(e) => setD({ ...d, body: e.target.value })}
-            placeholder="Вставь небольшой отрывок…"
+            placeholder={t("Вставь небольшой отрывок…")}
           />
         </label>
         <label>
-          Источник <span>необязательно</span>
+          {t("Источник ")}
+          <span>{t("необязательно")}</span>
           <input
             value={d.source}
             onChange={(e) => setD({ ...d, source: e.target.value })}
           />
         </label>
-        {error && <p className="error">{error}</p>}
+        {error && <p className="error">{errorText(error)}</p>}
         <button className="button full" disabled={busy}>
-          Сохранить текст
+          {t("Сохранить текст")}
         </button>
       </form>
     </Modal>
@@ -1486,6 +1580,7 @@ function Progress({
   entities: Entity[];
   settings: Settings;
 }) {
+  const { t, locale } = useI18n();
   const reviews = entities.filter((e) => e.kind === "review" && !e.deleted);
   const days = Array.from({ length: 14 }, (_, i) => {
     const d = new Date();
@@ -1493,7 +1588,7 @@ function Progress({
     const key = dayKey(d, settings.timezone);
     return {
       key,
-      label: new Intl.DateTimeFormat("ru", {
+      label: new Intl.DateTimeFormat(locale, {
         timeZone: settings.timezone,
         day: "numeric",
         month: "short",
@@ -1516,11 +1611,14 @@ function Progress({
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">КАЖДОЕ ПОВТОРЕНИЕ СЧИТАЕТСЯ</div>
+          <div className="eyebrow">{t("КАЖДОЕ ПОВТОРЕНИЕ СЧИТАЕТСЯ")}</div>
           <h1>
-            Твой путь в английском<span>.</span>
+            {t("Твой путь в английском")}
+            <span>.</span>
           </h1>
-          <p>Здесь видны маленькие шаги, из которых складывается привычка.</p>
+          <p>
+            {t("Здесь видны маленькие шаги, из которых складывается привычка.")}
+          </p>
         </div>
       </div>
       <div className="metrics">
@@ -1530,7 +1628,7 @@ function Progress({
           </span>
           <div>
             <strong>{reviews.length}</strong>
-            <span>повторений всего</span>
+            <span>{t("повторений всего")}</span>
           </div>
         </div>
         <div>
@@ -1545,7 +1643,7 @@ function Progress({
                 ).size
               }
             </strong>
-            <span>дней с занятиями</span>
+            <span>{t("дней с занятиями")}</span>
           </div>
         </div>
         <div>
@@ -1556,14 +1654,15 @@ function Progress({
             <strong>
               {entities.filter((e) => e.kind === "note" && !e.deleted).length}
             </strong>
-            <span>карточек в библиотеке</span>
+            <span>{t("карточек в библиотеке")}</span>
           </div>
         </div>
       </div>
       <section className="panel">
-        <h2>Последние две недели</h2>
+        <h2>{t("Последние две недели")}</h2>
         <p className="muted">
-          Количество повторений за день · {settings.timezone}
+          {t("Количество повторений за день · ")}
+          {settings.timezone}
         </p>
         <div className="chart">
           {days.map((d) => (
@@ -1576,7 +1675,7 @@ function Progress({
         </div>
       </section>
       <section className="panel">
-        <h2>Стоит уделить внимание</h2>
+        <h2>{t("Стоит уделить внимание")}</h2>
         {hard.length ? (
           hard.map((e) => (
             <div className="hard-row" key={e.id}>
@@ -1586,15 +1685,20 @@ function Progress({
                 </p>
                 <span className="muted">
                   {e.note.data.meaning} ·{" "}
-                  {e.mode === "cloze" ? "Воспроизведение" : "Понимание"}
+                  {e.mode === "cloze" ? t("Воспроизведение") : t("Понимание")}
                 </span>
               </div>
-              <span className="tag">{e.lapses} ошибок</span>
+              <span className="tag">
+                {e.lapses}
+                {t(" ошибок")}
+              </span>
             </div>
           ))
         ) : (
           <p className="muted">
-            После занятий здесь появятся выражения, которые сложнее вспомнить.
+            {t(
+              "После занятий здесь появятся выражения, которые сложнее вспомнить.",
+            )}
           </p>
         )}
       </section>
@@ -1622,6 +1726,7 @@ function SettingsPage({
   act: Action;
   login: () => void;
 }) {
+  const { t, errorText, locale } = useI18n();
   const [s, setS] = useState(settings);
   useEffect(() => setS(settings), [JSON.stringify(settings)]);
   const [importing, setImporting] = useState<unknown>(null);
@@ -1631,28 +1736,29 @@ function SettingsPage({
     <>
       <div className="page-heading">
         <div>
-          <div className="eyebrow">В ТВОЁМ РИТМЕ</div>
+          <div className="eyebrow">{t("В ТВОЁМ РИТМЕ")}</div>
           <h1>
-            Настройки<span>.</span>
+            {t("Настройки")}
+            <span>.</span>
           </h1>
-          <p>Сделай занятия удобными для себя.</p>
+          <p>{t("Сделай занятия удобными для себя.")}</p>
         </div>
       </div>
       <div className="settings-grid">
         <section className="panel">
-          <h2>Ежедневная нагрузка</h2>
+          <h2>{t("Ежедневная нагрузка")}</h2>
           <form
             onSubmit={(e) => {
               e.preventDefault();
               void act(
                 () => save("settings", s, "settings"),
-                "Настройки сохранены",
+                t("Настройки сохранены"),
               );
             }}
           >
             <div className="form-row">
               <label>
-                Новых слов в день
+                {t("Новых слов в день")}
                 <input
                   type="number"
                   min={0}
@@ -1664,7 +1770,7 @@ function SettingsPage({
                 />
               </label>
               <label>
-                Грамматики в день
+                {t("Грамматики в день")}
                 <input
                   type="number"
                   min={0}
@@ -1677,82 +1783,86 @@ function SettingsPage({
               </label>
             </div>
             <p className="field-help">
-              Каждый режим карточки считается отдельным упражнением. Повторения
-              доступны независимо от лимита новых.
+              {t(
+                "Каждый режим карточки считается отдельным упражнением. Повторения доступны независимо от лимита новых.",
+              )}
             </p>
             <label>
-              Часовой пояс
+              {t("Часовой пояс")}
               <input
                 value={s.timezone}
                 onChange={(e) => setS({ ...s, timezone: e.target.value })}
               />
             </label>
             <label>
-              Оформление
+              {t("Оформление")}
               <select
                 value={s.theme}
                 onChange={(e) =>
                   setS({ ...s, theme: e.target.value as Settings["theme"] })
                 }
               >
-                <option value="system">Как на устройстве</option>
-                <option value="light">Светлое</option>
-                <option value="dark">Тёмное</option>
+                <option value="system">{t("Как на устройстве")}</option>
+                <option value="light">{t("Светлое")}</option>
+                <option value="dark">{t("Тёмное")}</option>
               </select>
             </label>
-            <button className="button">Сохранить</button>
+            <button className="button">{t("Сохранить")}</button>
           </form>
         </section>
         <section className="panel">
-          <h2>Всегда под рукой</h2>
+          <h2>{t("Всегда под рукой")}</h2>
           <div className="offline-state">
             <span className="metric-icon green">
               <Cloud size={23} />
             </span>
             <strong>
               {initialized && offlineReady
-                ? "Готово к работе офлайн"
+                ? t("Готово к работе офлайн")
                 : initialized
-                  ? "Библиотека загружена"
-                  : "Нужна первая синхронизация"}
+                  ? t("Библиотека загружена")
+                  : t("Нужна первая синхронизация")}
             </strong>
           </div>
           <p className="muted">
-            На iPhone открой сайт в Safari → «Поделиться» → «На экран Домой».
-            Первый запуск и загрузка библиотеки требуют интернета.
+            {t(
+              "На iPhone открой сайт в Safari → «Поделиться» → «На экран Домой». Первый запуск и загрузка библиотеки требуют интернета.",
+            )}
           </p>
           <p className="field-help">
-            После установки открой приложение с сетью и проверь статус
-            готовности. Неотправленные изменения могут потеряться при очистке
-            данных браузера.
+            {t(
+              "После установки открой приложение с сетью и проверь статус готовности. Неотправленные изменения могут потеряться при очистке данных браузера.",
+            )}
           </p>
           <div className="sync-details">
-            <span>Последняя синхронизация</span>
+            <span>{t("Последняя синхронизация")}</span>
             <strong>
               {lastSync
-                ? new Date(lastSync).toLocaleString("ru", {
+                ? new Date(lastSync).toLocaleString(locale, {
                     timeZone: settings.timezone,
                   })
-                : "Ещё не было"}
+                : t("Ещё не было")}
             </strong>
-            <span>Ожидают отправки</span>
+            <span>{t("Ожидают отправки")}</span>
             <strong>{pending}</strong>
           </div>
-          {error && <p className="error">{error}</p>}
+          {error && <p className="error">{errorText(error)}</p>}
           <div className="button-row">
             <button className="button secondary" onClick={() => void sync()}>
-              <RefreshCw size={16} /> Синхронизировать
+              <RefreshCw size={16} />
+              {t(" Синхронизировать")}
             </button>
             <button className="text-button" onClick={login}>
-              Войти
+              {t("Войти")}
             </button>
           </div>
         </section>
         <section className="panel">
-          <h2>Твои данные</h2>
+          <h2>{t("Твои данные")}</h2>
           <p className="muted">
-            JSON сохраняет карточки, тексты и всю историю занятий. CSV подходит
-            для переноса содержимого карточек.
+            {t(
+              "JSON сохраняет карточки, тексты и всю историю занятий. CSV подходит для переноса содержимого карточек.",
+            )}
           </p>
           <div className="button-row">
             <button
@@ -1782,7 +1892,7 @@ function SettingsPage({
             </button>
           </div>
           <label>
-            Восстановить из JSON
+            {t("Восстановить из JSON")}
             <input
               type="file"
               accept=".json,application/json"
@@ -1797,26 +1907,29 @@ function SettingsPage({
             />
           </label>
           <p className="field-help">
-            Восстановление объединяет библиотеку с файлом; совпадающие карточки
-            заменяются. Перед этим сохрани текущую копию.
+            {t(
+              "Восстановление объединяет библиотеку с файлом; совпадающие карточки заменяются. Перед этим сохрани текущую копию.",
+            )}
           </p>
         </section>
         <section className="panel">
-          <h2>Личный доступ</h2>
+          <h2>{t("Личный доступ")}</h2>
           {activeUser && (
             <>
               <p className="muted">
-                Аккаунт: <strong>{activeUser.username}</strong>
+                {t("Аккаунт: ")}
+                <strong>{activeUser.username}</strong>
               </p>
               <button
                 className="button secondary"
                 onClick={() => void act(logoutAccount)}
               >
-                Выйти из аккаунта
+                {t("Выйти из аккаунта")}
               </button>
               <p className="field-help" style={{ marginTop: 12 }}>
-                После выхода офлайн-копия этого аккаунта удалится с устройства.
-                На сервере библиотека сохранится.
+                {t(
+                  "После выхода офлайн-копия этого аккаунта удалится с устройства. На сервере библиотека сохранится.",
+                )}
               </p>
             </>
           )}
@@ -1832,11 +1945,11 @@ function SettingsPage({
                 setCurrentPassword("");
                 await sync();
                 login();
-              }, "Пароль изменён. Войди заново.");
+              }, t("Пароль изменён. Войди заново."));
             }}
           >
             <label>
-              Текущий пароль
+              {t("Текущий пароль")}
               <input
                 type="password"
                 required
@@ -1846,7 +1959,7 @@ function SettingsPage({
               />
             </label>
             <label>
-              Новый пароль
+              {t("Новый пароль")}
               <input
                 type="password"
                 required
@@ -1856,18 +1969,19 @@ function SettingsPage({
                 onChange={(e) => setPassword(e.target.value)}
               />
             </label>
-            <button className="button secondary">Изменить пароль</button>
+            <button className="button secondary">{t("Изменить пароль")}</button>
           </form>
         </section>
       </div>
       {importing && (
         <Modal
-          title="Восстановить библиотеку?"
+          title={t("Восстановить библиотеку?")}
           onClose={() => setImporting(null)}
         >
           <p>
-            Совпадающие карточки будут заменены данными из файла. История
-            объединится без повторного добавления тех же ответов.
+            {t(
+              "Совпадающие карточки будут заменены данными из файла. История объединится без повторного добавления тех же ответов.",
+            )}
           </p>
           <button
             className="button full"
@@ -1879,10 +1993,10 @@ function SettingsPage({
                 );
                 await restoreBackup(importing);
                 setImporting(null);
-              }, "Данные восстановлены")
+              }, t("Данные восстановлены"))
             }
           >
-            Сохранить копию и восстановить
+            {t("Сохранить копию и восстановить")}
           </button>
         </Modal>
       )}
@@ -1898,16 +2012,23 @@ function ConflictPanel({
   entities: Entity[];
   act: Action;
 }) {
+  const { t } = useI18n();
   const [opened, setOpened] = useState(false);
   return (
     <>
       <div className="alert">
-        <strong>Есть разные версии правок: {conflicts.length}.</strong> Обе
-        сохранены.{" "}
-        <button onClick={() => setOpened(true)}>Выбрать версию</button>
+        <strong>
+          {t("Есть разные версии правок: ")}
+          {conflicts.length}.
+        </strong>
+        {t(" Обе сохранены.")}{" "}
+        <button onClick={() => setOpened(true)}>{t("Выбрать версию")}</button>
       </div>
       {opened && (
-        <Modal title="Согласовать изменения" onClose={() => setOpened(false)}>
+        <Modal
+          title={t("Согласовать изменения")}
+          onClose={() => setOpened(false)}
+        >
           {conflicts.map((c) => {
             const data = c.data as Conflict;
             const current =
@@ -1915,13 +2036,15 @@ function ConflictPanel({
             return (
               <div className="conflict" key={c.id}>
                 <h3>
-                  {current.data?.sentence ?? current.data?.title ?? "Настройки"}
+                  {current.data?.sentence ??
+                    current.data?.title ??
+                    t("Настройки")}
                 </h3>
                 <div className="conflict-options">
                   {[
-                    { label: "Текущая версия", entity: current },
+                    { label: t("Текущая версия"), entity: current },
                     {
-                      label: "Правка с другого устройства",
+                      label: t("Правка с другого устройства"),
                       entity: data.proposed,
                     },
                   ].map(({ label, entity }) => (
@@ -1940,11 +2063,11 @@ function ConflictPanel({
                                 entity.deleted,
                                 [c.id],
                               ),
-                            "Версия выбрана",
+                            t("Версия выбрана"),
                           )
                         }
                       >
-                        Выбрать эту версию
+                        {t("Выбрать эту версию")}
                       </button>
                     </div>
                   ))}
@@ -1957,9 +2080,10 @@ function ConflictPanel({
     </>
   );
 }
-
 function VersionPreview({ entity }: { entity: Entity }) {
-  if (entity.deleted) return <p className="version-preview muted">Удалено</p>;
+  const { t, locale } = useI18n();
+  if (entity.deleted)
+    return <p className="version-preview muted">{t("Удалено")}</p>;
   const d = entity.data;
   return (
     <div className="version-preview">
@@ -1969,14 +2093,14 @@ function VersionPreview({ entity }: { entity: Entity }) {
             <Sentence note={d} />
           </p>
           <p>
-            <strong>Значение:</strong> {d.meaning}
+            <strong>{t("Значение:")}</strong> {d.meaning}
           </p>
           {d.translation && <p>{d.translation}</p>}
           {d.explanation && <p>{d.explanation}</p>}
           <small>
             {d.tags.join(", ")}
-            {d.paused ? " · На паузе" : ""}
-            {d.recognition ? " · С упражнением на понимание" : ""}
+            {d.paused ? t(" · На паузе") : ""}
+            {d.recognition ? t(" · С упражнением на понимание") : ""}
           </small>
         </>
       ) : entity.kind === "text" ? (
@@ -1986,22 +2110,60 @@ function VersionPreview({ entity }: { entity: Entity }) {
         </>
       ) : entity.kind === "settings" ? (
         <>
-          <p>Новых слов: {d.wordLimit}</p>
-          <p>Грамматики: {d.grammarLimit}</p>
-          <p>Часовой пояс: {d.timezone}</p>
           <p>
-            Тема:{" "}
+            {t("Новых слов: ")}
+            {d.wordLimit}
+          </p>
+          <p>
+            {t("Грамматики: ")}
+            {d.grammarLimit}
+          </p>
+          <p>
+            {t("Часовой пояс: ")}
+            {d.timezone}
+          </p>
+          <p>
+            {t("Тема:")}{" "}
             {
-              { light: "Светлая", dark: "Тёмная", system: "Как на устройстве" }[
-                d.theme as Settings["theme"]
-              ]
+              {
+                light: t("Светлая"),
+                dark: t("Тёмная"),
+                system: t("Как на устройстве"),
+              }[d.theme as Settings["theme"]]
             }
           </p>
         </>
       ) : (
-        <p>Ответ от {new Date(d.at).toLocaleString("ru")}</p>
+        <p>
+          {t("Ответ от ")}
+          {new Date(d.at).toLocaleString(locale)}
+        </p>
       )}
-      {d.source && <p className="muted">Источник: {d.source}</p>}
+      {d.source && (
+        <p className="muted">
+          {t("Источник: ")}
+          {d.source}
+        </p>
+      )}
     </div>
+  );
+}
+
+function LanguageSwitch() {
+  const { language, setLanguage } = useI18n();
+  return (
+    <button
+      type="button"
+      className="language-switch"
+      aria-label={
+        language === "ru"
+          ? "Switch interface to English"
+          : "Переключить интерфейс на русский"
+      }
+      onClick={() => setLanguage(language === "ru" ? "en" : "ru")}
+    >
+      <span aria-hidden="true">◎</span>{" "}
+      {language === "ru" ? "English" : "Русский"}
+    </button>
   );
 }

@@ -253,3 +253,69 @@ test("registration keeps offline libraries separate and logout clears local acco
   await page.getByRole("textbox", { name: "Поиск карточек" }).fill(username);
   await expect(page.locator(".note-card")).toHaveCount(0);
 });
+
+test("interface language persists and leaves personal learning content untouched", async ({
+  page,
+  context,
+}) => {
+  await login(page);
+  await page
+    .getByRole("button", { name: "Добавить карточку", exact: true })
+    .first()
+    .click();
+  await page.getByLabel("Предложение на английском").fill("I enjoy reading.");
+  await selectText(page, "Предложение на английском", 8, 15);
+  const meaning = "моя подсказка " + Date.now();
+  await page.getByLabel("Значение / подсказка по-русски").fill(meaning);
+  await page.getByLabel("Заметка", { exact: true }).fill("Моя личная заметка");
+  await page
+    .getByRole("button", { name: "Сохранить карточку", exact: true })
+    .click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Switch interface to English", exact: true })
+    .click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(
+    page.getByRole("button", { name: "Add card", exact: true }).first(),
+  ).toBeVisible();
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  await navigate(page, "Cards");
+  await page.getByRole("textbox", { name: "Search cards" }).fill(meaning);
+  await expect(page.locator(".note-card")).toHaveCount(1);
+  await expect(page.locator(".note-card")).toContainText(meaning);
+  await page.getByRole("button", { name: "Edit card", exact: true }).click();
+  await expect(page.getByLabel("English sentence")).toHaveValue(
+    "I enjoy reading.",
+  );
+  await expect(page.getByLabel("Note", { exact: true })).toHaveValue(
+    "Моя личная заметка",
+  );
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+  await context.setOffline(true);
+  await page
+    .getByRole("button", {
+      name: "Переключить интерфейс на русский",
+      exact: true,
+    })
+    .click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+  await expect(
+    page.getByRole("textbox", { name: "Поиск карточек" }),
+  ).toBeVisible();
+  await expect(page.locator(".note-card")).toContainText(meaning);
+  await context.setOffline(false);
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("lang", "ru");
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+});

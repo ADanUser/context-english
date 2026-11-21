@@ -188,6 +188,36 @@ it("cloud API isolates accounts, persists sessions across instances, retries and
       if (oldSecret === undefined) delete process.env.CRON_SECRET;
       else process.env.CRON_SECRET = oldSecret;
     }
+    const preview = await createCloudApp(
+      db,
+      "https://preview-deployment.vercel.app",
+      { test: true, allowedOrigins: ["https://preview-branch.vercel.app"] },
+    );
+    try {
+      const request = {
+        method: "POST" as const,
+        url: "/api/auth/register",
+        payload: { username: "x", password: "long-password-123" },
+      };
+      expect(
+        (
+          await preview.inject({
+            ...request,
+            headers: { origin: "https://preview-branch.vercel.app" },
+          })
+        ).statusCode,
+      ).toBe(400);
+      expect(
+        (
+          await preview.inject({
+            ...request,
+            headers: { origin: "https://untrusted.example" },
+          })
+        ).statusCode,
+      ).toBe(403);
+    } finally {
+      await preview.close();
+    }
     second = await createCloudApp(db, "http://localhost", { test: true });
     expect(
       (
