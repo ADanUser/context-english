@@ -1003,54 +1003,88 @@ function Study({
           {q.available.length}
         </span>
       </div>
-      <article className="study-card">
-        <span className="tag">
-          {ex.mode === "cloze"
-            ? t("Вспомни пропущенное")
-            : t("Вспомни значение выделенного")}
-        </span>
-        <p className="study-sentence">
-          <Sentence note={n} hidden={ex.mode === "cloze" && !revealed} />
-        </p>
-        {ex.mode === "cloze" && <p className="study-hint">{n.meaning}</p>}
-        {revealed && (
-          <div className="answer">
-            <h3>
-              {ex.mode === "recognition"
-                ? n.meaning
-                : n.sentence.slice(n.start, n.end)}
-            </h3>
-            {n.translation && <p>{n.translation}</p>}
-            {n.explanation && (
-              <div className="explanation">
-                <GraduationCap size={20} />
-                <span>{n.explanation}</span>
-              </div>
-            )}
-            {n.source && (
-              <small className="muted">
-                {t("Источник: ")}
-                {n.source}
-              </small>
-            )}
+      <div
+        key={ex.id + ":" + ex.events.length}
+        className={"study-card" + (revealed ? " is-revealed" : "")}
+        role="button"
+        tabIndex={busy ? -1 : 0}
+        aria-label={revealed ? t("Скрыть ответ") : t("Показать ответ")}
+        aria-expanded={revealed}
+        aria-disabled={busy}
+        aria-describedby={revealed ? "study-back" : "study-front"}
+        onClick={() => !busy && setRevealed((value) => !value)}
+        onKeyDown={(event) => {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            if (!busy && !event.repeat) setRevealed((value) => !value);
+          }
+        }}
+      >
+        <div className="study-card-inner">
+          <div
+            className="study-face study-front"
+            id="study-front"
+            aria-hidden={revealed}
+          >
+            <span className="tag">
+              {ex.mode === "cloze"
+                ? t("Вспомни пропущенное")
+                : t("Вспомни значение выделенного")}
+            </span>
+            <p className="study-sentence">
+              <Sentence note={n} hidden={ex.mode === "cloze"} />
+            </p>
+            {ex.mode === "cloze" && <p className="study-hint">{n.meaning}</p>}
+            <p className="flip-hint">
+              {t("Нажми на карточку, чтобы увидеть ответ")}
+            </p>
           </div>
-        )}
-      </article>
-      {!revealed ? (
-        <button
-          className="button full reveal"
-          onClick={() => setRevealed(true)}
-        >
-          {t("Показать ответ")}
-        </button>
-      ) : (
+          <div
+            className="study-face study-back"
+            id="study-back"
+            aria-hidden={!revealed}
+          >
+            <span className="tag">{t("Ответ")}</span>
+            <p className="study-sentence">
+              <Sentence note={n} />
+            </p>
+            <div className="answer">
+              <h3>
+                {ex.mode === "recognition"
+                  ? n.meaning
+                  : n.sentence.slice(n.start, n.end)}
+              </h3>
+              {n.translation && <p>{n.translation}</p>}
+              {n.explanation && (
+                <div className="explanation">
+                  <GraduationCap size={20} />
+                  <span>{n.explanation}</span>
+                </div>
+              )}
+              {n.source && (
+                <small className="muted">
+                  {t("Источник: ")}{n.source}
+                </small>
+              )}
+            </div>
+            <p className="flip-hint">
+              {t("Нажми ещё раз, чтобы скрыть ответ")}
+            </p>
+          </div>
+        </div>
+      </div>
+      {revealed && (
         <>
           <p className="rating-label">
             {t("Насколько легко получилось вспомнить?")}
           </p>
           <div className="ratings">
-            {[t("Не вспомнил"), t("Трудно"), t("Хорошо"), t("Легко")].map(
-              (label, i) => (
+            {[
+              { label: t("Не вспомнил"), rating: 1 },
+              { label: t("Трудно"), rating: 2 },
+              { label: t("Легко"), rating: 4 },
+            ].map(
+              ({ label, rating }) => (
                 <button
                   key={label}
                   disabled={busy}
@@ -1062,7 +1096,7 @@ function Study({
                           noteId: ex.note.id,
                           mode: ex.mode,
                           type,
-                          rating: i + 1,
+                          rating,
                           at: new Date().toISOString(),
                         });
                         setCount((c) => c + 1);
@@ -1075,7 +1109,7 @@ function Study({
                   }
                 >
                   <strong>{label}</strong>
-                  <span>{intervalLabel(ex, i + 1, locale)}</span>
+                  <span>{intervalLabel(ex, rating, locale)}</span>
                 </button>
               ),
             )}
@@ -1758,11 +1792,12 @@ function SettingsPage({
           >
             <div className="form-row">
               <label>
-                {t("Новых слов в день")}
+                {t("Начинать изучать за день: слова")}
                 <input
                   type="number"
                   min={0}
                   max={100}
+                  aria-describedby="daily-limit-help daily-limit-example"
                   value={s.wordLimit}
                   onChange={(e) =>
                     setS({ ...s, wordLimit: Number(e.target.value) })
@@ -1770,11 +1805,12 @@ function SettingsPage({
                 />
               </label>
               <label>
-                {t("Грамматики в день")}
+                {t("Начинать изучать за день: грамматика")}
                 <input
                   type="number"
                   min={0}
                   max={100}
+                  aria-describedby="daily-limit-help daily-limit-example"
                   value={s.grammarLimit}
                   onChange={(e) =>
                     setS({ ...s, grammarLimit: Number(e.target.value) })
@@ -1782,10 +1818,13 @@ function SettingsPage({
                 />
               </label>
             </div>
-            <p className="field-help">
+            <p className="field-help" id="daily-limit-help">
               {t(
-                "Каждый режим карточки считается отдельным упражнением. Повторения доступны независимо от лимита новых.",
+                "Создавать и сохранять карточки можно без ограничений. Здесь выбери, сколько новых упражнений впервые попадёт в занятия за день. Остальные будут ждать следующих дней. Это помогает распределить нагрузку.",
               )}
+            </p>
+            <p className="field-help" id="daily-limit-example">
+              {t("Например: сохранил 20 карточек, выбрал 5 — сегодня начнёшь изучать 5, остальные 15 останутся в библиотеке. Уже начатые упражнения повторяются по расписанию сверх этого числа. Если включены оба режима карточки, каждый считается отдельным упражнением. При значении 0 доступны только повторения.")}
             </p>
             <label>
               {t("Часовой пояс")}
