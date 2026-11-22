@@ -117,11 +117,28 @@ test("manual card, review offline, reload, sync to second device", async ({
     await page
       .getByRole("button", { name: "Начать повторение", exact: true })
       .click();
-    await expect(page.locator(".study-sentence")).toContainText("I had");
-    await page
-      .getByRole("button", { name: "Показать ответ", exact: true })
-      .click();
-    await page.getByRole("button", { name: /Хорошо/ }).click();
+    const card = page.locator(".study-card");
+    await expect(card).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator(".study-front .study-sentence")).toHaveText("I had ••• lunch.");
+    await page.screenshot({path: `test-results/study-front-${test.info().project.name}.png`, fullPage: true});
+    await card.click();
+    await expect(card).toHaveAttribute("aria-expanded", "true");
+    await expect.poll(() => page.locator(".study-card-inner").evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m11)).toBeLessThan(-0.9999);
+    await page.screenshot({path: `test-results/study-back-${test.info().project.name}.png`, fullPage: true});
+    await expect(page.locator(".study-back .study-sentence")).toHaveText("I had had lunch.");
+    await expect(page.locator(".ratings button")).toHaveCount(3);
+    await expect(page.getByRole("button", { name: /Хорошо/ })).toHaveCount(0);
+    await card.click();
+    await expect(card).toHaveAttribute("aria-expanded", "false");
+    await expect(page.locator(".ratings button")).toHaveCount(0);
+    // Keyboard flip works too; neither direction records a review.
+    await card.focus();
+    await card.press("Enter");
+    await expect(card).toHaveAttribute("aria-expanded", "true");
+    await card.press("Space");
+    await expect(card).toHaveAttribute("aria-expanded", "false");
+    await card.click();
+    await page.getByRole("button", { name: /Легко/ }).click();
     await page
       .getByRole("button", { name: "Вернуться на главную", exact: true })
       .click();
@@ -147,11 +164,11 @@ test("manual card, review offline, reload, sync to second device", async ({
   const added = synced.entities.find(
     (e: any) => e.kind === "note" && e.data.meaning === meaning,
   );
-  expect(
-    synced.entities.filter(
-      (e: any) => e.kind === "review" && e.data.noteId === added.id,
-    ),
-  ).toHaveLength(1);
+  const events = synced.entities.filter(
+    (e: any) => e.kind === "review" && e.data.noteId === added.id,
+  );
+  expect(events).toHaveLength(1);
+  expect(events[0].data.rating).toBe(4);
   await second.close();
 });
 test("text selection creates an independent sentence card", async ({
@@ -318,4 +335,80 @@ test("interface language persists and leaves personal learning content untouched
       () => document.documentElement.scrollWidth <= innerWidth,
     ),
   ).toBe(true);
+});
+
+
+test("daily limits explain starting study rather than creating cards in both languages", async ({ page }) => {
+  await login(page);
+  await navigate(page, "Настройки");
+  await expect(page.getByLabel("Начинать изучать за день: слова")).toBeVisible();
+  await expect(page.getByLabel("Начинать изучать за день: грамматика")).toBeVisible();
+  await expect(page.getByText(/Создавать и сохранять карточки можно без ограничений/)).toBeVisible();
+  await expect(page.getByText(/При значении 0 доступны только повторения/)).toBeVisible();
+  await page.getByRole("button", { name: "Switch interface to English" }).click();
+  await expect(page.getByLabel("Start learning each day: vocabulary")).toBeVisible();
+  await expect(page.getByText(/Create and save as many cards as you like/)).toBeVisible();
+});
+
+
+test("three ratings keep their FSRS values across cloze, recognition and grammar", async ({ page }) => {
+  await page.goto("/");
+  const credentials = { username: "flip_" + Date.now(), password: "flip-test-password-123" };
+  const registered = await page.request.post("/api/auth/register", {
+    headers: { origin: "http://localhost:4173" }, data: credentials,
+  });
+  expect(registered.ok()).toBe(true);
+  const signedIn = await page.request.post("/api/auth/login", {
+    headers: { origin: "http://localhost:4173" }, data: credentials,
+  });
+  expect(signedIn.ok()).toBe(true);
+  const wordId = crypto.randomUUID(), grammarId = crypto.randomUUID();
+  const at = new Date().toISOString();
+  const pushed = await page.request.post("/api/sync/push", {
+    headers: { origin: "http://localhost:4173" },
+    data: { operations: [
+      { id: crypto.randomUUID(), entityId: wordId, kind: "note", baseRev: 0, deleted: false, at,
+        data: { type: "word", sentence: "I enjoy reading.", start: 8, end: 15, meaning: "чтение", translation: "Мне нравится читать.", recognition: true } },
+      { id: crypto.randomUUID(), entityId: grammarId, kind: "note", baseRev: 0, deleted: false, at,
+        data: { type: "grammar", sentence: "She has lived here since 2020.", start: 19, end: 24, meaning: "начальная точка", explanation: "since указывает начальную точку" } },
+    ] },
+  });
+  expect(pushed.ok()).toBe(true);
+  await page.getByRole("button", { name: "Войти", exact: true }).first().click();
+  await page.getByLabel("Логин", { exact: true }).fill(credentials.username);
+  await page.getByLabel("Пароль", { exact: true }).fill(credentials.password);
+  await page.getByRole("button", { name: "Войти и синхронизировать" }).click();
+  await expect(page.getByText("Сохранено на сервере")).toBeVisible();
+  await page.getByRole("button", { name: "Начать повторение", exact: true }).click();
+  const card = page.locator(".study-card");
+  await card.click();
+  await expect(page.locator(".study-back")).toContainText("Мне нравится читать.");
+  await page.getByRole("button", { name: /Не вспомнил/ }).click();
+  await expect(card).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".study-front .tag")).toHaveText("Вспомни значение выделенного");
+  await expect(page.locator(".study-front .study-sentence")).toHaveText("I enjoy reading.");
+  await card.click();
+  await expect(page.locator(".study-back .answer h3")).toHaveText("чтение");
+  await page.getByRole("button", { name: /Трудно/ }).click();
+  await page.getByRole("button", { name: "Вернуться на главную", exact: true }).click();
+  await page.locator(".queue-card").filter({has: page.getByRole("heading", {name: "Грамматика в контексте"})}).getByRole("button", {name: "Начать занятие"}).click();
+  await expect(card).toHaveAttribute("aria-expanded", "false");
+  await card.click();
+  await expect(page.locator(".study-back .explanation")).toHaveText("since указывает начальную точку");
+  await card.click();
+  await expect(card).toHaveAttribute("aria-expanded", "false");
+  await expect(page.locator(".study-front .study-sentence")).toHaveText("She has lived here ••• 2020.");
+  await card.click();
+  await page.getByRole("button", {name: /Легко/}).click();
+  await expect(page.getByRole("button", { name: "Вернуться на главную", exact: true })).toBeVisible();
+  await expect.poll(async () => {
+    const state = await (await page.request.get("/api/sync/pull")).json();
+    return state.entities.filter((e: any) => e.kind === "review").length;
+  }).toBe(3);
+  const data = await (await page.request.get("/api/sync/pull")).json();
+  const reviews = data.entities.filter((e: any) => e.kind === "review");
+  expect(reviews).toHaveLength(3);
+  expect(reviews.find((e: any) => e.data.noteId === wordId && e.data.mode === "cloze").data.rating).toBe(1);
+  expect(reviews.find((e: any) => e.data.mode === "recognition").data.rating).toBe(2);
+  expect(reviews.find((e: any) => e.data.noteId === grammarId).data.rating).toBe(4);
 });
