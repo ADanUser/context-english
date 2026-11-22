@@ -400,7 +400,11 @@ test("three ratings keep their FSRS values across cloze, recognition and grammar
   await expect(page.locator(".study-front .study-sentence")).toHaveText("She has lived here ••• 2020.");
   await card.click();
   await page.getByRole("button", {name: /Легко/}).click();
-  await expect(page.getByText("Сохранено на сервере")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Вернуться на главную", exact: true })).toBeVisible();
+  await expect.poll(async () => {
+    const state = await (await page.request.get("/api/sync/pull")).json();
+    return state.entities.filter((e: any) => e.kind === "review").length;
+  }).toBe(3);
   const data = await (await page.request.get("/api/sync/pull")).json();
   const reviews = data.entities.filter((e: any) => e.kind === "review");
   expect(reviews).toHaveLength(3);
