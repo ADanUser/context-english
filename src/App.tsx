@@ -133,6 +133,11 @@ export default function App() {
     id?: string;
   } | null>(null);
   const [session, setSession] = useState<"word" | "grammar" | null>(null);
+  const [practice, setPractice] = useState(false);
+  function startSession(type: "word" | "grammar", free = false) {
+    setPractice(free);
+    setSession(type);
+  }
   const [login, setLogin] = useState(false);
   const [online, setOnline] = useState(navigator.onLine);
   const [notice, setNotice] = useState("");
@@ -148,7 +153,10 @@ export default function App() {
       void sync();
     };
     const focus = () => {
-      if (!document.hidden) void sync();
+      if (!document.hidden) {
+        setClock(Date.now());
+        void sync();
+      }
     };
     window.addEventListener("online", update);
     window.addEventListener("offline", update);
@@ -196,6 +204,9 @@ export default function App() {
   const conflicts = active.filter((e) => e.kind === "conflict");
   const word = queues(entities, settings, "word", new Date(clock));
   const grammar = queues(entities, settings, "grammar", new Date(clock));
+  const nextDue = [word.nextDue, grammar.nextDue]
+    .filter((date): date is Date => date !== null)
+    .sort((a, b) => +a - +b)[0];
   const today = dayKey(new Date(), settings.timezone);
   const reviews = active.filter((e) => e.kind === "review");
   const done = reviews.filter(
@@ -237,7 +248,7 @@ export default function App() {
               <span>{t(n.name)}</span>
               {n.id === "today" &&
                 word.available.length + grammar.available.length > 0 && (
-                  <small>
+                  <small title={t("Доступно сейчас: {0} упражнений", [word.available.length + grammar.available.length])}>
                     {word.available.length + grammar.available.length}
                   </small>
                 )}
@@ -355,10 +366,13 @@ export default function App() {
           )}
           {session ? (
             <Study
+              key={session + ":" + practice}
               type={session}
+              practice={practice}
               entities={entities}
               settings={settings}
               onClose={() => setSession(null)}
+              onPractice={() => startSession(session, true)}
               act={act}
             />
           ) : (
@@ -391,11 +405,13 @@ export default function App() {
                         {word.available.length + grammar.available.length
                           ? t("Вернём слова\nв память?")
                           : notes.length
-                            ? t("Хороший момент\nдля нового слова.")
+                            ? t("На сейчас всё\nпо расписанию.")
                             : t("Каждое слово —\nчасть твоей истории.")}
                       </h2>
                       <p>
-                        {notes.length
+                        {notes.length && !word.available.length && !grammar.available.length
+                          ? t("Карточки сохранены. Пока ждёшь следующего занятия, можно повторять свободно.")
+                          : notes.length
                           ? t(
                               "Несколько минут с твоими предложениями — и английский становится немного ближе.",
                             )
@@ -407,20 +423,26 @@ export default function App() {
                         className="button lime"
                         onClick={() =>
                           word.available.length
-                            ? setSession("word")
+                            ? startSession("word")
                             : grammar.available.length
-                              ? setSession("grammar")
-                              : add()
+                              ? startSession("grammar")
+                              : word.practice.length
+                                ? startSession("word", true)
+                                : grammar.practice.length
+                                  ? startSession("grammar", true)
+                                  : add()
                         }
                       >
                         {word.available.length + grammar.available.length
                           ? t("Начать повторение")
-                          : notes.length
-                            ? t("Добавить новое слово")
-                            : t("Создать первую карточку")}
+                          : word.practice.length + grammar.practice.length
+                            ? t("Свободная практика")
+                            : notes.length ? t("Добавить карточку") : t("Создать первую карточку")}
                       </button>
                       <span className="hero-meta">
-                        {t("В своём темпе · Без лишней спешки")}
+                        {!word.available.length && !grammar.available.length && nextDue
+                          ? t("Ближайшее повторение: ") + dueDate(nextDue, locale, settings.timezone)
+                          : t("В своём темпе · Без лишней спешки")}
                       </span>
                     </div>
                     <div className="hero-art" aria-hidden="true">
@@ -453,6 +475,14 @@ export default function App() {
                       </div>
                       <div className="spark">✦</div>
                     </div>
+                  </section>
+                  <section className="panel schedule-guide">
+                    <h2>{t("Учись в своём темпе")}</h2>
+                    <p>{t("По расписанию — приложение выбирает упражнения по твоим прошлым оценкам. Дата следующего повторения появляется после ответа.")}</p>
+                    <p>{t("Свободная практика — повторяй любые активные карточки без ожидания. Расписание, дневной лимит и статистика занятий не меняются.")}</p>
+                    <button className="text-button" onClick={() => setPage("settings")}>
+                      {t("Как работает дневной лимит")}
+                    </button>
                   </section>
                   <div className="metrics">
                     <div>
@@ -531,16 +561,21 @@ export default function App() {
                             {t(" новых сегодня")}
                           </span>
                         </div>
-                        <button
-                          className="button secondary full"
-                          onClick={() =>
-                            q.available.length ? setSession(type) : add(type)
-                          }
-                        >
-                          {q.available.length
-                            ? t("Начать занятие")
-                            : t("Добавить карточку")}
-                        </button>
+                        <ScheduleStatus q={q} settings={settings} />
+                        {q.available.length > 0 && (
+                          <button className="button secondary full" onClick={() => startSession(type)}>
+                            {t("Начать занятие")}
+                          </button>
+                        )}
+                        {q.practice.length > 0 ? (
+                          <button className="button secondary full practice-start" onClick={() => startSession(type, true)}>
+                            {t("Свободная практика")}
+                          </button>
+                        ) : (
+                          <button className="button secondary full" onClick={() => add(type)}>
+                            {t("Добавить карточку")}
+                          </button>
+                        )}
                       </article>
                     ))}
                   </div>
@@ -574,6 +609,8 @@ export default function App() {
               {page === "library" && (
                 <Library
                   entities={entities}
+                  settings={settings}
+                  now={clock}
                   onEdit={(e) => setEditor({ note: e.data, id: e.id })}
                   onAdd={add}
                   act={act}
@@ -941,17 +978,40 @@ function NoteEditor({
     </form>
   );
 }
+function dueDate(date: Date, locale: string, timezone: string) {
+  return new Intl.DateTimeFormat(locale, {
+    dateStyle: "medium", timeStyle: "short", timeZone: timezone,
+  }).format(date);
+}
+function ScheduleStatus({ q, settings }: {
+  q: ReturnType<typeof queues>;
+  settings: Settings;
+}) {
+  const { t, locale } = useI18n();
+  return (
+    <div className="schedule-status">
+      {!q.available.length && <p>{q.practice.length ? t("На сейчас всё по расписанию.") : t("Нет активных упражнений. Добавь карточку или сними её с паузы в библиотеке.")}</p>}
+      {q.nextDue && <p>{t("Ближайшее повторение: ")}<strong>{dueDate(q.nextDue, locale, settings.timezone)}</strong></p>}
+      {q.waiting > 0 && <p>{t("Ждут первого изучения: {0}.", [q.waiting])}{" "}{q.dailyLimit === 0 ? t("Первое изучение отключено: в настройках установлен 0.") : t("Это сверх сегодняшней порции нового. Следующая порция откроется после полуночи.")}{" "}{t("Можно увеличить число новых упражнений в настройках или заниматься свободно.")}</p>}
+      <small>{t("Время указано для часового пояса: ")}{settings.timezone}</small>
+    </div>
+  );
+}
 function Study({
   type,
+  practice = false,
   entities,
   settings,
   onClose,
+  onPractice,
   act,
 }: {
   type: "word" | "grammar";
+  practice?: boolean;
   entities: Entity[];
   settings: Settings;
   onClose: () => void;
+  onPractice: () => void;
   act: Action;
 }) {
   const { t, locale } = useI18n();
@@ -964,7 +1024,12 @@ function Study({
     return () => clearInterval(t);
   }, []);
   const q = queues(entities, settings, type, new Date(tick));
-  const ex = q.available[0];
+  const [practiceIds] = useState(() => q.practice.map((e) => e.id));
+  const [practiceIndex, setPracticeIndex] = useState(0);
+  const practiceById = new Map(q.practice.map((e) => [e.id, e]));
+  const remainingPractice = practiceIds.slice(practiceIndex)
+    .flatMap((id) => { const exercise = practiceById.get(id); return exercise ? [exercise] : []; });
+  const ex = practice ? remainingPractice[0] : q.available[0];
   useEffect(() => setRevealed(false), [ex?.id, ex?.events.length]);
   if (!ex)
     return (
@@ -973,14 +1038,17 @@ function Study({
           <Check size={40} />
         </span>
         <div className="eyebrow">{t("МОЖНО ВЫДОХНУТЬ")}</div>
-        <h1>{t("На сейчас всё!")}</h1>
+        <h1>{practice ? t("Свободная практика завершена") : t("На сейчас всё!")}</h1>
         <p>
           {t("В этом занятии: ")}
           {count}
-          {t(" повторений.")}
+          {practice ? t(" упражнений в свободной практике.") : t(" повторений.")}
           <br />
-          {t("Следующие карточки появятся, когда подойдёт время.")}
+          {practice ? t("Расписание и дневной лимит остались прежними.") : t("Следующие карточки появятся, когда подойдёт время.")}
         </p>
+        {!practice && <ScheduleStatus q={q} settings={settings} />}
+        {!practice && q.practice.length > 0 && <button className="button secondary" onClick={onPractice}>{t("Свободная практика")}</button>}
+        {practice && q.practice.length > 0 && <button className="button secondary" onClick={() => {setPracticeIndex(0); setCount(0); setRevealed(false);}}>{t("Повторить ещё раз")}</button>}
         <button className="button" onClick={onClose}>
           {t("Вернуться на главную")}
         </button>
@@ -992,6 +1060,7 @@ function Study({
       <button className="text-button" onClick={onClose}>
         {t("Завершить занятие")}
       </button>
+      {practice && <div className="practice-notice"><strong>{t("Свободная практика")}</strong><p>{t("Без оценок и изменений расписания. Переверни карточку, проверь себя и переходи дальше.")}</p></div>}
       <div className="study-meta">
         <span>
           {type === "word" ? t("СЛОВА И ВЫРАЖЕНИЯ") : t("ГРАММАТИКА")}
@@ -1000,7 +1069,7 @@ function Study({
           {t("Сделано ")}
           {count}
           {t(" · В очереди ")}
-          {q.available.length}
+          {practice ? remainingPractice.length : q.available.length}
         </span>
       </div>
       <div
@@ -1073,7 +1142,13 @@ function Study({
           </div>
         </div>
       </div>
-      {revealed && (
+      {revealed && (practice ? (
+        <button className="button full practice-next" onClick={() => {
+          setCount((value) => value + 1);
+          setPracticeIndex(practiceIds.indexOf(ex.id) + 1);
+          setRevealed(false);
+        }}>{t("Следующая карточка")}</button>
+      ) : (
         <>
           <p className="rating-label">
             {t("Насколько легко получилось вспомнить?")}
@@ -1115,28 +1190,36 @@ function Study({
             )}
           </div>
         </>
-      )}
+      ))}
     </div>
   );
 }
 type Action = (fn: () => Promise<unknown>, success?: string) => Promise<void>;
 function Library({
   entities,
+  settings,
+  now,
   onEdit,
   onAdd,
   act,
 }: {
   entities: Entity[];
+  settings: Settings;
+  now: number;
   onEdit: (e: Entity) => void;
   onAdd: (t?: "word" | "grammar") => void;
   act: Action;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [tag, setTag] = useState("");
   const [deleting, setDeleting] = useState<Entity | null>(null);
   const notes = entities.filter((e) => e.kind === "note" && !e.deleted);
+  const schedules = new Map<string, Exercise[]>();
+  for (const exercise of exercises(entities)) {
+    schedules.set(exercise.note.id, [...(schedules.get(exercise.note.id) ?? []), exercise]);
+  }
   const tags = [...new Set(notes.flatMap((e) => e.data.tags))]
     .filter(Boolean)
     .sort();
@@ -1265,6 +1348,18 @@ function Library({
                 <Sentence note={e.data} />
               </p>
               <p className="muted">{e.data.meaning}</p>
+              <div className="card-schedule">
+                <strong>{t("Расписание повторений")}</strong>
+                {(schedules.get(e.id) ?? []).map((exercise) => (
+                  <p key={exercise.id}>
+                    <strong>{exercise.mode === "cloze" ? t("Вспомнить выражение: ") : t("Понять значение: ")}</strong>
+                    {e.data.paused ? t("На паузе") : !exercise.events.length ? t("Ещё не изучалось — ждёт первого занятия") : (
+                      <>{exercise.card.due.getTime() <= now && t("Пора повторить · ")}<time dateTime={exercise.card.due.toISOString()}>{dueDate(exercise.card.due, locale, settings.timezone)}</time></>
+                    )}
+                  </p>
+                ))}
+                <small>{settings.timezone}</small>
+              </div>
               <div className="tags">
                 {e.data.tags.filter(Boolean).map((t: string) => (
                   <span key={t}>{t}</span>
@@ -1779,8 +1874,17 @@ function SettingsPage({
         </div>
       </div>
       <div className="settings-grid">
+        <section className="panel settings-guide">
+          <h2>{t("Как устроено обучение")}</h2>
+          <ol>
+            <li><strong>{t("Сохраняй сколько угодно.")}</strong>{" "}{t("Карточки сразу попадают в библиотеку. Никакого дневного ограничения на добавление нет.")}</li>
+            <li><strong>{t("Начинай с небольшой порции нового.")}</strong>{" "}{t("Числа ниже определяют только первое изучение: сколько новых упражнений предложить сегодня. Это помогает не перегружать будущие повторения.")}</li>
+            <li><strong>{t("Возвращайся по расписанию.")}</strong>{" "}{t("После оценки FSRS рассчитывает дату следующего повторения каждого упражнения: не вспомнил — скоро, трудно — раньше, легко — позже. Это автоматическое расписание, а не время урока. Даты видны на главной и в библиотеке.")}</li>
+            <li><strong>{t("Хочешь продолжать — занимайся свободно.")}</strong>{" "}{t("Свободная практика доступна на главной даже при пустой очереди. Она не сдвигает даты, не расходует дневной лимит и не записывает оценки.")}</li>
+          </ol>
+        </section>
         <section className="panel">
-          <h2>{t("Ежедневная нагрузка")}</h2>
+          <h2>{t("Сколько нового начинать изучать за день")}</h2>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -1824,8 +1928,9 @@ function SettingsPage({
               )}
             </p>
             <p className="field-help" id="daily-limit-example">
-              {t("Например: сохранил 20 карточек, выбрал 5 — сегодня начнёшь изучать 5, остальные 15 останутся в библиотеке. Уже начатые упражнения повторяются по расписанию сверх этого числа. Если включены оба режима карточки, каждый считается отдельным упражнением. При значении 0 доступны только повторения.")}
+              {t("Например: сохранил 20 карточек, выбрал 5 — сегодня начнёшь изучать 5, остальные 15 останутся в библиотеке. Уже начатые упражнения повторяются по расписанию сверх этого числа. Если включены оба режима карточки, каждый считается отдельным упражнением. При значении 0 доступны только повторения по расписанию и свободная практика.")}
             </p>
+            <p className="field-help">{t("Новый дневной лимит доступен после полуночи в выбранном часовом поясе.")}</p>
             <label>
               {t("Часовой пояс")}
               <input
