@@ -1989,3 +1989,19 @@ label {
     padding: 5px;
   }
 }
+
+.schedule-guide { margin: 24px 0; }
+.schedule-guide p, .schedule-status p, .practice-notice p { line-height: 1.6; }
+.schedule-status { color: var(--muted); font-size: 14px; margin: 16px 0; overflow-wrap: anywhere; }
+.schedule-status strong { color: var(--ink); }
+.schedule-status p { margin: 8px 0; }
+.schedule-status small, .card-schedule small { font-size: 12px; }
+.practice-start, .practice-next { margin-top: 12px; }
+.practice-notice { background: var(--soft); padding: 16px 20px; border-radius: 12px; margin-top: 20px; }
+.practice-notice p { margin: 8px 0 0; color: var(--muted); font-size: 14px; }
+.card-schedule { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 12px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
+.card-schedule p { line-height: 1.6; margin: 6px 0; }
+.settings-guide { grid-column: 1 / -1; }
+.settings-guide li { line-height: 1.7; margin: 12px 0; }
+.study-complete .schedule-status { text-align: left; }
+.study-complete .button { margin: 8px; }

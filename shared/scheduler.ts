@@ -76,11 +76,15 @@ export function queues(
         a.note.updatedAt.localeCompare(b.note.updatedAt) ||
         a.id.localeCompare(b.id),
     );
-  const limit = Math.max(
-    0,
-    (type === "word" ? settings.wordLimit : settings.grammarLimit) - introduced,
-  );
+  const dailyLimit = type === "word" ? settings.wordLimit : settings.grammarLimit;
+  const limit = Math.max(0, dailyLimit - introduced);
+  const upcoming = all.filter((e) => e.events.length && e.card.due > now)
+    .sort((a, b) => +a.card.due - +b.card.due || a.id.localeCompare(b.id));
   return {
+    practice: [...all].sort((a, b) => a.id.localeCompare(b.id)),
+    nextDue: upcoming[0]?.card.due ?? null,
+    dailyLimit,
+    waiting: Math.max(0, fresh.length - Math.min(fresh.length, limit)),
     reviews,
     fresh,
     available: [...reviews, ...fresh.slice(0, limit)],

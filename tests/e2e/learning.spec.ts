@@ -345,6 +345,8 @@ test("daily limits explain starting study rather than creating cards in both lan
   await expect(page.getByLabel("Начинать изучать за день: грамматика")).toBeVisible();
   await expect(page.getByText(/Создавать и сохранять карточки можно без ограничений/)).toBeVisible();
   await expect(page.getByText(/При значении 0 доступны только повторения/)).toBeVisible();
+  await expect(page.getByRole("heading", {name: "Как устроено обучение"})).toBeVisible();
+  await page.screenshot({path: `test-results/schedule-settings-${test.info().project.name}.png`, fullPage: true});
   await page.getByRole("button", { name: "Switch interface to English" }).click();
   await expect(page.getByLabel("Start learning each day: vocabulary")).toBeVisible();
   await expect(page.getByText(/Create and save as many cards as you like/)).toBeVisible();
@@ -411,4 +413,91 @@ test("three ratings keep their FSRS values across cloze, recognition and grammar
   expect(reviews.find((e: any) => e.data.noteId === wordId && e.data.mode === "cloze").data.rating).toBe(1);
   expect(reviews.find((e: any) => e.data.mode === "recognition").data.rating).toBe(2);
   expect(reviews.find((e: any) => e.data.noteId === grammarId).data.rating).toBe(4);
+});
+
+test("free practice works offline with an empty scheduled queue and preserves history and allowance", async ({ page, context }) => {
+  await page.goto("/");
+  const credentials = { username: "practice_" + Date.now(), password: "practice-password-123" };
+  for (const path of ["register", "login"]) {
+    const response = await page.request.post("/api/auth/" + path, {
+      headers: { origin: "http://localhost:4173" }, data: credentials,
+    });
+    expect(response.ok()).toBe(true);
+  }
+  const learned = crypto.randomUUID(), fresh = crypto.randomUUID(), grammar = crypto.randomUUID();
+  const at = new Date().toISOString();
+  const note = {type: "word", sentence: "I enjoy reading.", start: 8, end: 15, meaning: "уже учил"};
+  const fixture = [
+    {entityId: learned, kind: "note", data: note},
+    {entityId: fresh, kind: "note", data: {...note, meaning: "ещё не учил", recognition: true}},
+    {entityId: grammar, kind: "note", data: {...note, type: "grammar", meaning: "грамматика"}},
+    {entityId: crypto.randomUUID(), kind: "note", data: {...note, paused: true}},
+    {entityId: crypto.randomUUID(), kind: "review", data: {noteId: learned, mode: "cloze", type: "word", rating: 4, at: new Date(Date.now() - 60000).toISOString()}},
+    {entityId: "settings", kind: "settings", data: {wordLimit: 0, grammarLimit: 0, timezone: "Asia/Yekaterinburg", theme: "dark"}},
+  ];
+  const pushed = await page.request.post("/api/sync/push", {
+    headers: { origin: "http://localhost:4173" },
+    data: {operations: fixture.map(e => ({...e, id: crypto.randomUUID(), baseRev: 0, deleted: false, at}))},
+  });
+  expect(pushed.ok()).toBe(true);
+  await page.getByRole("button", {name: "Войти", exact: true}).first().click();
+  await page.getByLabel("Логин", {exact: true}).fill(credentials.username);
+  await page.getByLabel("Пароль", {exact: true}).fill(credentials.password);
+  await page.getByRole("button", {name: "Войти и синхронизировать"}).click();
+  await expect(page.getByText("Сохранено на сервере")).toBeVisible();
+  const baseline = await (await page.request.get("/api/sync/pull")).json();
+  const words = page.locator(".queue-card").filter({has: page.getByRole("heading", {name: "Слова и выражения"})});
+  await expect(words).toContainText("На сейчас всё по расписанию.");
+  await expect(words).toContainText("Ближайшее повторение:");
+  await expect(page.locator(".hero-meta")).toContainText("Ближайшее повторение:");
+  await expect(words).toContainText("Ждут первого изучения: 2.");
+  await expect(words.getByRole("button", {name: "Начать занятие"})).toHaveCount(0);
+  await page.screenshot({path: `test-results/schedule-home-${test.info().project.name}.png`, fullPage: true});
+  await page.locator(".queue-grid").screenshot({path: `test-results/schedule-queues-${test.info().project.name}.png`});
+  await context.setOffline(true);
+  await words.getByRole("button", {name: "Свободная практика", exact: true}).click();
+  await expect(page.locator(".practice-notice")).toContainText("Без оценок и изменений расписания");
+  for (let i = 0; i < 3; i++) {
+    await expect(page.locator(".study-card")).toHaveAttribute("aria-expanded", "false");
+    await page.locator(".study-card").click();
+    await expect(page.locator(".ratings button")).toHaveCount(0);
+    await page.getByRole("button", {name: "Следующая карточка"}).click();
+  }
+  await expect(page.getByRole("heading", {name: "Свободная практика завершена"})).toBeVisible();
+  await page.getByRole("button", {name: "Повторить ещё раз"}).click();
+  await expect(page.locator(".study-card")).toHaveAttribute("aria-expanded", "false");
+  await page.getByRole("button", {name: "Завершить занятие"}).click();
+  const grammarQueue = page.locator(".queue-card").filter({has: page.getByRole("heading", {name: "Грамматика в контексте"})});
+  await grammarQueue.getByRole("button", {name: "Свободная практика"}).click();
+  await page.locator(".study-card").click();
+  await page.getByRole("button", {name: "Следующая карточка"}).click();
+  await expect(page.getByRole("heading", {name: "Свободная практика завершена"})).toBeVisible();
+  await page.getByRole("button", {name: "Вернуться на главную"}).click();
+  await navigate(page, "Карточки");
+  const studied = page.locator(".note-card").filter({has: page.locator("time")});
+  await expect(studied).toHaveCount(1);
+  await expect(studied).toContainText("Расписание повторений");
+  await expect(page.getByText("Ещё не изучалось — ждёт первого занятия")).toHaveCount(3);
+  await page.getByRole("button", {name: "Switch interface to English"}).click();
+  await expect(studied).toContainText("Review schedule");
+  await navigate(page, "Today");
+  await expect(page.locator(".queue-card").first()).toContainText("Next scheduled review:");
+  await expect(page.locator(".queue-card").first()).toContainText("Waiting to be studied for the first time: 2.");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const local = await page.evaluate(() => new Promise<{pending: number; reviews: number}>((resolve, reject) => {
+    const user = JSON.parse(localStorage.getItem("context-user")!);
+    const opened = indexedDB.open("context-user-" + user.id);
+    opened.onerror = () => reject(opened.error);
+    opened.onsuccess = () => {
+      const db = opened.result, transaction = db.transaction(["entities", "outbox"], "readonly");
+      const count = transaction.objectStore("outbox").count();
+      const all = transaction.objectStore("entities").getAll();
+      transaction.oncomplete = () => {resolve({pending: count.result, reviews: all.result.filter(e => e.kind === "review").length}); db.close();};
+      transaction.onerror = () => reject(transaction.error);
+    };
+  }));
+  expect(local).toEqual({pending: 0, reviews: 1});
+  await context.setOffline(false);
+  const after = await (await page.request.get("/api/sync/pull")).json();
+  expect(after.entities).toEqual(baseline.entities);
 });
