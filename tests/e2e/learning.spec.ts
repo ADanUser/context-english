@@ -456,8 +456,9 @@ test("free practice works offline with an empty scheduled queue and preserves hi
   await page.locator(".queue-grid").screenshot({path: `test-results/schedule-queues-${test.info().project.name}.png`});
   await context.setOffline(true);
   await words.getByRole("button", {name: "Свободная практика", exact: true}).click();
+  await page.getByRole("button", {name: "Начать практику", exact: true}).click();
   await expect(page.locator(".practice-notice")).toContainText("Без оценок и изменений расписания");
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 2; i++) {
     await expect(page.locator(".study-card")).toHaveAttribute("aria-expanded", "false");
     await page.locator(".study-card").click();
     await expect(page.locator(".ratings button")).toHaveCount(0);
@@ -469,6 +470,7 @@ test("free practice works offline with an empty scheduled queue and preserves hi
   await page.getByRole("button", {name: "Завершить занятие"}).click();
   const grammarQueue = page.locator(".queue-card").filter({has: page.getByRole("heading", {name: "Грамматика в контексте"})});
   await grammarQueue.getByRole("button", {name: "Свободная практика"}).click();
+  await page.getByRole("button", {name: "Начать практику", exact: true}).click();
   await page.locator(".study-card").click();
   await page.getByRole("button", {name: "Следующая карточка"}).click();
   await expect(page.getByRole("heading", {name: "Свободная практика завершена"})).toBeVisible();
@@ -500,4 +502,92 @@ test("free practice works offline with an empty scheduled queue and preserves hi
   await context.setOffline(false);
   const after = await (await page.request.get("/api/sync/pull")).json();
   expect(after.entities).toEqual(baseline.entities);
+});
+
+async function customPracticeAccount(page: Page) {
+  await page.goto("/");
+  const credentials = {username: "custom_" + Date.now(), password: "custom-practice-password"};
+  for (const path of ["register", "login"]) expect((await page.request.post("/api/auth/" + path, {headers: {origin: "http://localhost:4173"}, data: credentials})).ok()).toBe(true);
+  const operations = Array.from({length: 32}, (_, i) => {
+    const createdAt = new Date(Date.now() - (i < 12 ? 0 : 86400000)).toISOString();
+    return {id: crypto.randomUUID(), entityId: crypto.randomUUID(), kind: "note", baseRev: 0, deleted: false, at: new Date().toISOString(),
+      data: {type: i % 3 === 0 ? "grammar" : "word", sentence: "I like item " + String(i).padStart(2, "0") + ".", start: 7, end: 11, meaning: "карточка " + i, createdAt, paused: i === 11, recognition: i % 3 !== 0}};
+  });
+  expect((await page.request.post("/api/sync/push", {headers: {origin: "http://localhost:4173"}, data: {operations}})).ok()).toBe(true);
+  await page.getByRole("button", {name: "Войти", exact: true}).first().click();
+  await page.getByLabel("Логин", {exact: true}).fill(credentials.username);
+  await page.getByLabel("Пароль", {exact: true}).fill(credentials.password);
+  await page.getByRole("button", {name: "Войти и синхронизировать"}).click();
+  await expect(page.getByText("Сохранено на сервере")).toBeVisible();
+  return (await page.request.get("/api/sync/pull")).json();
+}
+async function finishCustomPractice(page: Page, count: number) {
+  const seen = new Set<string>();
+  for (let i = 0; i < count; i++) {
+    await expect(page.locator(".study-front .practice-position")).toHaveText(`Карточка ${i + 1} из ${count}`);
+    seen.add((await page.locator(".study-front .study-sentence").innerText()).trim());
+    await page.locator(".study-card").click();
+    await expect(page.locator(".study-back .practice-position")).toHaveText(`Карточка ${i + 1} из ${count}`);
+    await expect(page.locator(".ratings button")).toHaveCount(0);
+    await page.getByRole("button", {name: "Следующая карточка"}).click();
+  }
+  expect(seen.size).toBe(count);
+  await expect(page.getByRole("heading", {name: "Свободная практика завершена"})).toBeVisible();
+  return seen;
+}
+test("addition calendar groups each day and launches only that day's cards, with numbering offline", async ({page, context}) => {
+  const before = await customPracticeAccount(page);
+  await expect(page.locator(".today-added strong")).toHaveText("12");
+  await page.locator(".addition-calendar").screenshot({path: `test-results/additions-calendar-${test.info().project.name}.png`});
+  await page.locator(".calendar-day").filter({has: page.locator("strong", {hasText: /^12$/})}).click();
+  await expect(page.getByLabel("Какие карточки", {exact: true})).toHaveValue("day");
+  await expect(page.locator(".practice-choice")).toHaveCount(11);
+  await expect(page.locator(".practice-pool")).not.toContainText("item 12.");
+  await page.getByLabel("Карточек за занятие").fill("2");
+  await page.locator(".modal-head").scrollIntoViewIfNeeded();
+  await page.screenshot({path: `test-results/day-practice-${test.info().project.name}.png`, fullPage: true});
+  await context.setOffline(true);
+  await page.getByRole("button", {name: "Начать практику", exact: true}).click();
+  await finishCustomPractice(page, 2);
+  await page.getByRole("button", {name: "Вернуться на главную"}).click();
+  const previousDay = page.locator(".calendar-day").filter({has: page.locator("strong", {hasText: /^20$/})});
+  if (!(await previousDay.count())) await page.getByRole("button", {name: "Предыдущий месяц"}).click();
+  await previousDay.click();
+  await expect(page.locator(".practice-choice")).toHaveCount(20);
+  await expect(page.locator(".practice-pool")).not.toContainText("item 00.");
+  await page.getByLabel("Отметить вручную", {exact: true}).check();
+  await page.locator(".practice-choice input").first().check();
+  await page.locator(".practice-choice input").last().check();
+  await expect(page.locator(".practice-planned")).toHaveText("В занятии будет карточек: 2");
+  await page.getByRole("button", {name: "Начать практику", exact: true}).click();
+  await finishCustomPractice(page, 2);
+  await context.setOffline(false);
+  expect((await (await page.request.get("/api/sync/pull")).json()).entities).toEqual(before.entities);
+});
+test("random twenty cards and manual library selections produce unique mixed practice decks", async ({page}) => {
+  test.setTimeout(90000);
+  const before = await customPracticeAccount(page);
+  await page.getByRole("button", {name: "Выбрать карточки для практики"}).click();
+  await expect(page.getByLabel("Тип карточек", {exact: true})).toHaveValue("all");
+  await page.getByLabel("Карточек за занятие").fill("20");
+  await expect(page.locator(".practice-planned")).toHaveText("В занятии будет карточек: 20");
+  await page.getByRole("button", {name: "Начать практику", exact: true}).click();
+  await finishCustomPractice(page, 20);
+  await page.getByRole("button", {name: "Вернуться на главную"}).click();
+  await navigate(page, "Карточки");
+  await page.locator(".card-select input:not(:disabled)").first().check();
+  await page.locator(".card-select input:not(:disabled)").last().check();
+  await page.getByRole("button", {name: "Повторять выбранные", exact: true}).click();
+  await expect(page.getByLabel("Отметить вручную", {exact: true})).toBeChecked();
+  await expect(page.locator(".practice-planned")).toHaveText("В занятии будет карточек: 2");
+  await page.getByRole("button", {name: "Начать практику", exact: true}).click();
+  await finishCustomPractice(page, 2);
+  expect((await (await page.request.get("/api/sync/pull")).json()).entities).toEqual(before.entities);
+  await page.getByRole("button", {name: "Вернуться на главную"}).click();
+  await page.getByRole("button", {name: "Switch interface to English"}).click();
+  await page.getByRole("button", {name: "Choose cards to practise"}).click();
+  await expect(page.getByRole("heading", {name: "Set up free practice"})).toBeVisible();
+  await expect(page.getByLabel("Cards per session")).toBeVisible();
+  await page.screenshot({path: `test-results/custom-practice-${test.info().project.name}.png`, fullPage: true});
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });

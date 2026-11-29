@@ -26,6 +26,17 @@ describe("offline data", () => {
     expect(ops[1].baseVersion).toBe(ops[0].id);
     expect((await db.entities.get("n"))?.version).toBe(ops[1].id);
   });
+  it("retains the creation date through edits, exports and restores", async () => {
+    await save("note", note, "created");
+    const first = (await db.entities.get("created"))!;
+    expect(first.data.createdAt).toBe(first.updatedAt);
+    await save("note", {...note, createdAt: "2099-01-01T00:00:00Z"}, "created");
+    expect((await db.entities.get("created"))!.data.createdAt).toBe(first.data.createdAt);
+    const backup = await exportBackup();
+    await db.entities.clear(); await db.outbox.clear();
+    await restoreBackup(backup);
+    expect((await db.entities.get("created"))!.data.createdAt).toBe(first.data.createdAt);
+  });
   it("keeps a local tombstone", async () => {
     await save("note", note, "n");
     await save("note", note, "n", true);

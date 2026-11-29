@@ -7,6 +7,7 @@ import {
   defaults,
   backupSchema,
   validateData,
+  stampNoteCreation,
 } from "../shared/model";
 export class LocalDB extends Dexie {
   entities!: Table<Entity, string>;
@@ -68,6 +69,7 @@ export async function save(
   await db.transaction("rw", [db.entities, db.outbox], async () => {
     const previous = await db.entities.get(id);
     const at = new Date().toISOString();
+    if (kind === "note") data = stampNoteCreation(data, previous, at);
     const op: Operation = {
       id: crypto.randomUUID(),
       entityId: id,
