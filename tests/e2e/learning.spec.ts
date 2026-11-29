@@ -486,6 +486,7 @@ test("free practice works offline with an empty scheduled queue and preserves hi
   await expect(page.locator(".practice-notice")).toContainText("Без оценок и изменений расписания");
   for (let i = 0; i < 2; i++) {
     await expect(page.locator(".study-card")).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByRole("button", {name: "Следующая карточка", exact: true})).toBeDisabled();
     await page.locator(".study-card").click();
     await expect(page.locator(".ratings button")).toHaveCount(0);
     await nextPracticeCard(page);

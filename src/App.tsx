@@ -1330,8 +1330,8 @@ function Study({
         <label className="practice-check"><input type="checkbox" disabled={busy} checked={repeatNext} onChange={e => setRepeatNext(e.target.checked)} />{t("Повторить в следующей порции")}</label>
         <p className="field-help">{t("Отметка сохраняется после «Следующая карточка». Без новой отметки пройденная карточка уйдёт из очереди повторов.")}</p>
       </div>}
-      {revealed && (practice ? (
-        <button className="button full practice-next" disabled={busy} onClick={() => void act(async () => {
+      {practice ? (
+        <button className="button full practice-next" disabled={busy || !revealed} onClick={() => void act(async () => {
           setBusy(true);
           try {
             if (run) await completePracticeCard(run.key, run.roundId, ex.note.id, repeatNext);
@@ -1340,7 +1340,7 @@ function Study({
             setRevealed(false);
           } finally {setBusy(false);}
         })}>{t("Следующая карточка")}</button>
-      ) : (
+      ) : revealed && (
         <>
           <p className="rating-label">
             {t("Насколько легко получилось вспомнить?")}
@@ -1382,7 +1382,7 @@ function Study({
             )}
           </div>
         </>
-      ))}
+      )}
     </div>
   );
 }
