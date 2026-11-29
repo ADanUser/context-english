@@ -1,7 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
 async function nextPracticeCard(page: Page) {
   const button = page.getByRole("button", {name: "Следующая карточка", exact: true});
-  try {await button.click({timeout: 10000});}
+  try {
+    // Linux WebKit's automation scroll can stop at the preceding 3D card.
+    // Native scrolling preserves the real visibility and hit-target checks.
+    await button.evaluate(element => element.scrollIntoView({block: "center", inline: "nearest"}));
+    await expect(button).toBeInViewport();
+    await button.click({timeout: 10000});
+  }
   catch (error) {
     console.log("Practice layout", await page.evaluate(() => ({
       height: innerHeight, scroll: scrollY, pageHeight: document.documentElement.scrollHeight,
