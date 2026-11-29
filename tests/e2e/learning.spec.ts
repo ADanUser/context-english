@@ -7,11 +7,15 @@ async function nextPracticeCard(page: Page) {
     await expect.poll(() => page.locator(".study-card-inner").evaluate(element =>
       new DOMMatrix(getComputedStyle(element).transform).m11,
     )).toBeLessThan(-0.9999);
-    await page.keyboard.press("End");
+    await page.locator(".study-card").evaluate(element => (element as HTMLElement).blur());
+    await expect.poll(() => button.evaluate(element => {
+      element.scrollIntoView({block: "center", inline: "nearest"});
+      const rect = element.getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= innerHeight;
+    })).toBe(true);
     await expect(button).toBeInViewport();
     await button.click({timeout: 10000});
-    await expect.poll(async () => await page.locator(".study-front .practice-position").count()
-      ? page.locator(".study-front .practice-position").textContent() : null).not.toBe(position);
+    await expect.poll(() => page.locator(".study-front .practice-position").evaluateAll(elements => elements[0]?.textContent ?? null)).not.toBe(position);
   }
   catch (error) {
     console.log("Practice layout", await page.evaluate(() => ({

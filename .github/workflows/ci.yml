@@ -27,9 +27,19 @@ jobs:
       - run: npm test
       - run: npm run build
   browser-tests:
-    name: Browser tests
+    name: Browser tests (${{ matrix.project }})
     needs: test-and-build
-    runs-on: ubuntu-22.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - project: chromium
+            browser: chromium
+            os: ubuntu-22.04
+          - project: webkit-mobile
+            browser: webkit
+            os: macos-14
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -40,6 +50,9 @@ jobs:
           node-version: "24"
           cache: npm
       - run: npm ci
-      - run: npx playwright install --with-deps chromium webkit
+      - if: runner.os == 'Linux'
+        run: npx playwright install --with-deps ${{ matrix.browser }}
+      - if: runner.os == 'macOS'
+        run: npx playwright install ${{ matrix.browser }}
       - run: npm run build
-      - run: npm run test:e2e:cloud
+      - run: npm run test:e2e:cloud -- --project=${{ matrix.project }}
