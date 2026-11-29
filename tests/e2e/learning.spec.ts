@@ -1,4 +1,16 @@
 import { test, expect, type Page } from "@playwright/test";
+async function nextPracticeCard(page: Page) {
+  const button = page.getByRole("button", {name: "Следующая карточка", exact: true});
+  try {await button.click({timeout: 10000});}
+  catch (error) {
+    console.log("Practice layout", await page.evaluate(() => ({
+      height: innerHeight, scroll: scrollY, pageHeight: document.documentElement.scrollHeight,
+      button: document.querySelector(".practice-next")?.getBoundingClientRect().toJSON(),
+      card: document.querySelector(".study-card")?.getBoundingClientRect().toJSON(),
+    })));
+    throw error;
+  }
+}
 async function login(page: Page) {
   await page.goto("/");
   await page
@@ -462,7 +474,7 @@ test("free practice works offline with an empty scheduled queue and preserves hi
     await expect(page.locator(".study-card")).toHaveAttribute("aria-expanded", "false");
     await page.locator(".study-card").click();
     await expect(page.locator(".ratings button")).toHaveCount(0);
-    await page.getByRole("button", {name: "Следующая карточка"}).click();
+    await nextPracticeCard(page);
   }
   await expect(page.getByRole("heading", {name: "Свободная практика завершена"})).toBeVisible();
   await page.getByRole("button", {name: "Начать новый круг"}).click();
@@ -472,7 +484,7 @@ test("free practice works offline with an empty scheduled queue and preserves hi
   await grammarQueue.getByRole("button", {name: "Свободная практика"}).click();
   await page.getByRole("button", {name: "Начать практику", exact: true}).click();
   await page.locator(".study-card").click();
-  await page.getByRole("button", {name: "Следующая карточка"}).click();
+  await nextPracticeCard(page);
   await expect(page.getByRole("heading", {name: "Свободная практика завершена"})).toBeVisible();
   await page.getByRole("button", {name: "Вернуться на главную"}).click();
   await navigate(page, "Карточки");
@@ -529,7 +541,7 @@ async function finishCustomPractice(page: Page, count: number) {
     await page.locator(".study-card").click();
     await expect(page.locator(".study-back .practice-position")).toHaveText(`Карточка ${i + 1} из ${count}`);
     await expect(page.locator(".ratings button")).toHaveCount(0);
-    await page.getByRole("button", {name: "Следующая карточка"}).click();
+    await nextPracticeCard(page);
   }
   expect(seen.size).toBe(count);
   await expect(page.getByRole("heading", {name: "Свободная практика завершена"})).toBeVisible();
@@ -620,7 +632,7 @@ test("marked cards get priority, overflow survives smaller batches, and unmarked
     await page.getByLabel("Повторить в следующей порции", {exact: true}).check();
     await expect(page.locator(".study-card")).toHaveAttribute("aria-expanded", "false");
     await page.locator(".study-card").click();
-    await page.getByRole("button", {name: "Следующая карточка", exact: true}).click();
+    await nextPracticeCard(page);
   }
   await page.getByLabel("Карточек в следующей порции").fill("2");
   await page.getByRole("button", {name: "Следующая порция: 2 карточек", exact: true}).click();

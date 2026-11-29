@@ -921,6 +921,8 @@ mark {
   margin: 35px 0 15px;
 }
 .study-card {
+  /* Keep rotating faces out of the page's scrollable overflow in WebKit. */
+  overflow: hidden;
   perspective: 1200px;
   cursor: pointer;
   border-radius: 17px;
