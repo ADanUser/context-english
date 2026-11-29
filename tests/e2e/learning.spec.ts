@@ -1,17 +1,26 @@
 import { test, expect, type Page } from "@playwright/test";
+async function flipCard(page: Page) {
+  const card = page.locator(".study-card");
+  if (test.info().project.use.hasTouch) await card.tap();
+  else await card.click();
+}
 async function nextPracticeCard(page: Page) {
+  const position = await page.locator(".study-front .practice-position").textContent();
   const button = page.getByRole("button", {name: "Следующая карточка", exact: true});
   try {
     // Finish the flip before scrolling past its transformed faces in WebKit.
-    await expect.poll(() => page.locator(".study-back").evaluate(element =>
+    await expect.poll(() => page.locator(".study-card-inner").evaluate(element =>
       new DOMMatrix(getComputedStyle(element).transform).m11,
-    )).toBeGreaterThan(0.9999);
+    )).toBeLessThan(-0.9999);
     await button.evaluate(element => {
       const rect = element.getBoundingClientRect();
       window.scrollTo(scrollX, scrollY + rect.top - (innerHeight - rect.height) / 2);
     });
     await expect(button).toBeInViewport();
-    await button.click({timeout: 10000});
+    if (test.info().project.use.hasTouch) await button.tap({timeout: 10000});
+    else await button.click({timeout: 10000});
+    await expect.poll(async () => await page.locator(".study-front .practice-position").count()
+      ? page.locator(".study-front .practice-position").textContent() : null).not.toBe(position);
   }
   catch (error) {
     console.log("Practice layout", await page.evaluate(() => ({
@@ -151,7 +160,7 @@ test("manual card, review offline, reload, sync to second device", async ({
     await page.screenshot({path: `test-results/study-front-${test.info().project.name}.png`, fullPage: true});
     await card.click();
     await expect(card).toHaveAttribute("aria-expanded", "true");
-    await expect.poll(() => page.locator(".study-back").evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m11)).toBeGreaterThan(0.9999);
+    await expect.poll(() => page.locator(".study-card-inner").evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m11)).toBeLessThan(-0.9999);
     await page.screenshot({path: `test-results/study-back-${test.info().project.name}.png`, fullPage: true});
     await expect(page.locator(".study-back .study-sentence")).toHaveText("I had had lunch.");
     await expect(page.locator(".ratings button")).toHaveCount(3);
@@ -489,7 +498,7 @@ test("free practice works offline with an empty scheduled queue and preserves hi
   for (let i = 0; i < 2; i++) {
     await expect(page.locator(".study-card")).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("button", {name: "Следующая карточка", exact: true})).toBeDisabled();
-    await page.locator(".study-card").click();
+    await flipCard(page);
     await expect(page.locator(".ratings button")).toHaveCount(0);
     await nextPracticeCard(page);
   }
@@ -500,7 +509,7 @@ test("free practice works offline with an empty scheduled queue and preserves hi
   const grammarQueue = page.locator(".queue-card").filter({has: page.getByRole("heading", {name: "Грамматика в контексте"})});
   await grammarQueue.getByRole("button", {name: "Свободная практика"}).click();
   await page.getByRole("button", {name: "Начать практику", exact: true}).click();
-  await page.locator(".study-card").click();
+  await flipCard(page);
   await nextPracticeCard(page);
   await expect(page.getByRole("heading", {name: "Свободная практика завершена"})).toBeVisible();
   await page.getByRole("button", {name: "Вернуться на главную"}).click();
@@ -555,7 +564,7 @@ async function finishCustomPractice(page: Page, count: number) {
   for (let i = 0; i < count; i++) {
     await expect(page.locator(".study-front .practice-position")).toHaveText(`Карточка ${i + 1} из ${count}`);
     seen.add((await page.locator(".study-front .study-sentence").innerText()).trim());
-    await page.locator(".study-card").click();
+    await flipCard(page);
     await expect(page.locator(".study-back .practice-position")).toHaveText(`Карточка ${i + 1} из ${count}`);
     await expect(page.locator(".ratings button")).toHaveCount(0);
     await nextPracticeCard(page);
@@ -648,7 +657,7 @@ test("marked cards get priority, overflow survives smaller batches, and unmarked
     marked.push((await page.locator(".study-front .study-sentence").innerText()).trim());
     await page.getByLabel("Повторить в следующей порции", {exact: true}).check();
     await expect(page.locator(".study-card")).toHaveAttribute("aria-expanded", "false");
-    await page.locator(".study-card").click();
+    await flipCard(page);
     await nextPracticeCard(page);
   }
   await page.getByLabel("Карточек в следующей порции").fill("2");
