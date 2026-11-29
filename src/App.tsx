@@ -1,5 +1,5 @@
 import { useI18n } from "./i18n";
-import { addedPerDay, creationDay, practiceCandidates, practiceDeck, type PracticeFilter } from "../shared/practice";
+import { addedPerDay, creationDay, practiceCandidates, practiceDeck, type PracticeFilter, type PracticeRun, type PracticeRound, practiceRoundKey, roundPool, roundDeck } from "../shared/practice";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useRegisterSW } from "virtual:pwa-register/react";
@@ -43,6 +43,9 @@ import {
   restoreBackup,
   download,
   csv,
+  ensurePracticeRound,
+  completePracticeCard,
+  resetPracticeRound,
 } from "./db";
 import {
   blankNote,
@@ -137,6 +140,7 @@ export default function App() {
   const [practice, setPractice] = useState(false);
   const [practiceSetup, setPracticeSetup] = useState<PracticeFilter | null>(null);
   const [manualSelection, setManualSelection] = useState<string[]>([]);
+  const [practiceRun, setPracticeRun] = useState<PracticeRun | undefined>();
   const [deck, setDeck] = useState<string[] | undefined>();
   const [sessionRun, setSessionRun] = useState(0);
   function startSession(type: "word" | "grammar", free = false) {
@@ -379,6 +383,8 @@ export default function App() {
               type={session}
               practice={practice}
               deck={deck}
+              run={practiceRun}
+              onBatch={(ids, run) => {setDeck(ids); setPracticeRun(run); setSessionRun(value => value + 1);}}
               entities={entities}
               settings={settings}
               onClose={() => {setSession(null); setPage("today");}}
@@ -698,8 +704,8 @@ export default function App() {
       {practiceSetup && (
         <PracticeSetup initial={practiceSetup} initialSelected={manualSelection} entities={entities} settings={settings} now={clock}
           onClose={() => {setPracticeSetup(null); setManualSelection([]);}}
-          onStart={(ids) => {
-            setDeck(ids); setPractice(true); setSession(practiceSetup.type === "grammar" ? "grammar" : "word");
+          onStart={(ids, run) => {
+            setPracticeRun(run); setDeck(ids); setPractice(true); setSession(practiceSetup.type === "grammar" ? "grammar" : "word");
             setSessionRun(value => value + 1); setPracticeSetup(null); setManualSelection([]);
           }} />
       )}
@@ -1049,7 +1055,7 @@ function AdditionCalendar({ entities, settings, now, onDay }: {
 }
 function PracticeSetup({ initial, initialSelected, entities, settings, now, onClose, onStart }: {
   initial: PracticeFilter; initialSelected: string[]; entities: Entity[]; settings: Settings; now: number;
-  onClose: () => void; onStart: (ids: string[]) => void;
+  onClose: () => void; onStart: (ids: string[], run: PracticeRun) => void;
 }) {
   const {t, locale} = useI18n();
   const [filter, setFilter] = useState(initial);
@@ -1060,8 +1066,13 @@ function PracticeSetup({ initial, initialSelected, entities, settings, now, onCl
   const [search, setSearch] = useState("");
   const candidates = practiceCandidates(entities, filter, settings.timezone, new Date(now));
   const shown = candidates.filter(e => (e.data.sentence + " " + e.data.meaning).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
-  const count = manual ? candidates.filter(e => selected.has(e.id)).length : Math.min(Number(limit) || 0, shown.length);
-  const valid = count > 0 && (manual || (Number.isInteger(Number(limit)) && Number(limit) > 0));
+  const key = practiceRoundKey(filter, settings.timezone, new Date(now), manual ? "" : search);
+  const round = useLiveQuery(async () => (await db.meta.get(key))?.value as PracticeRound | undefined ?? null, [key]);
+  const pool = roundPool(shown, round);
+  const [starting, setStarting] = useState(false);
+  const [error, setError] = useState("");
+  const count = manual ? candidates.filter(e => selected.has(e.id)).length : Math.min(Number(limit) || 0, pool.available);
+  const valid = !starting && round !== undefined && count > 0 && (manual || (Number.isInteger(Number(limit)) && Number(limit) > 0));
   const updateFilter = (next: PracticeFilter) => {setFilter(next); setSelected(new Set()); setSearch("");};
   return <Modal title={t("Настроить свободную практику")} onClose={onClose}>
     <div className="practice-setup">
@@ -1081,23 +1092,38 @@ function PracticeSetup({ initial, initialSelected, entities, settings, now, onCl
         <label><input type="radio" name="practice-method" checked={!manual} onChange={() => setManual(false)} />{t("Случайные карточки")}</label>
         <label><input type="radio" name="practice-method" checked={manual} onChange={() => setManual(true)} />{t("Отметить вручную")}</label>
       </fieldset>
+      {!manual && <div className="practice-round-summary">
+        <p>{t("В этом круге пройдено {0} из {1}. Ещё не пройдено: {2}. Отмечено на повтор: {3}.", [pool.seen, shown.length, pool.fresh.length, pool.priority.length])}</p>
+        <p>{t("Следующая порция: сначала отмеченные карточки, затем ещё не пройденные. Пройденные без отметки не повторяются до нового круга.")}</p>
+        {shown.length > 0 && pool.available === 0 && round !== undefined && <button className="button secondary" disabled={starting} onClick={() => {setStarting(true); void resetPracticeRound(key, round?.id).catch(() => setError(t("Не удалось сохранить прогресс практики. Попробуй ещё раз."))).finally(() => setStarting(false));}}>{t("Начать новый круг")}</button>}
+      </div>}
+      {manual && <p className="field-help">{t("При ручном выборе можно намеренно повторить любые карточки, даже уже пройденные.")}</p>}
+      <p className="field-help">{t("Прогресс круга сохраняется на этом устройстве. Для каждого дня, типа и поиска ведётся отдельный круг. Выход из аккаунта или очистка данных сбрасывает его.")}</p>
       {!manual && <div className="practice-limit">
         <label>{t("Карточек за занятие")}<input type="number" min="1" step="1" value={limit} onChange={e => setLimit(e.target.value)} /></label>
-        <button className="button secondary" onClick={() => setLimit(String(shown.length))}>{t("Все доступные")}</button>
+        <button className="button secondary" onClick={() => setLimit(String(pool.available))}>{t("Все доступные")}</button>
         <p className="field-help">{t("Если указано больше, чем есть, возьмём все доступные. Повторов одной карточки в наборе не будет.")}</p>
       </div>}
       <label className="practice-check"><input type="checkbox" checked={mix} onChange={e => setMix(e.target.checked)} />{t("Перемешать порядок карточек")}</label>
       <label>{t("Поиск в наборе")}<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={t("Слово, предложение или перевод")} /></label>
       {manual && <div className="inline-actions"><button className="text-button" onClick={() => setSelected(previous => new Set([...previous, ...shown.map(e => e.id)]))}>{t("Выбрать все найденные")}</button><button className="text-button" onClick={() => setSelected(new Set())}>{t("Снять выбор")}</button></div>}
       <div className="practice-pool">
+        {!manual && shown.length > 0 && pool.available === 0 && <p>{t("Очередь этого круга пуста. Начни новый круг, чтобы повторить карточки заново.")}</p>}
         {!shown.length && <p>{t("В этом наборе нет подходящих карточек. Измени день, тип или поиск.")}</p>}
-        {shown.map(e => <label key={e.id} className="practice-choice">
+        {(manual ? shown : [...pool.priority, ...pool.fresh]).map(e => <label key={e.id} className="practice-choice">
           {manual && <input type="checkbox" checked={selected.has(e.id)} onChange={() => setSelected(previous => {const next = new Set(previous); if (next.has(e.id)) next.delete(e.id); else next.add(e.id); return next;})} />}
           <span><strong>{e.data.sentence}</strong><small>{e.data.meaning}</small></span>
         </label>)}
       </div>
       <p className="practice-planned" aria-live="polite">{t("В занятии будет карточек: {0}", [valid ? count : 0])}</p>
-      <button className="button full" disabled={!valid} onClick={() => onStart(practiceDeck(manual ? candidates : shown, Number(limit), mix, manual ? selected : undefined))}>{t("Начать практику")}</button>
+      {error && <p role="alert">{error}</p>}
+      <button className="button full" disabled={!valid} onClick={() => {
+        setStarting(true); setError("");
+        void ensurePracticeRound(key).then(current => {
+          const ids = manual ? practiceDeck(candidates, Number(limit), mix, selected) : roundDeck(shown, Number(limit), current, mix);
+          if (ids.length) onStart(ids, {key, roundId: current.id, filter: filter.scope === "today" ? {...filter, scope: "day", day: dayKey(new Date(now), settings.timezone)} : filter, search: manual ? "" : search, count: manual ? ids.length : Number(limit), mix});
+        }).catch(() => setError(t("Не удалось сохранить прогресс практики. Попробуй ещё раз."))).finally(() => setStarting(false));
+      }}>{t("Начать практику")}</button>
     </div>
   </Modal>;
 }
@@ -1125,6 +1151,8 @@ function Study({
   type,
   practice = false,
   deck,
+  run,
+  onBatch,
   entities,
   settings,
   onClose,
@@ -1134,6 +1162,8 @@ function Study({
   type: "word" | "grammar";
   practice?: boolean;
   deck?: string[];
+  run?: PracticeRun;
+  onBatch: (ids: string[], run: PracticeRun) => void;
   entities: Entity[];
   settings: Settings;
   onClose: () => void;
@@ -1152,11 +1182,28 @@ function Study({
   const q = queues(entities, settings, type, new Date(tick));
   const [practiceIds] = useState(() => deck ?? q.practice.filter(e => e.mode === "cloze").map((e) => e.id));
   const [practiceIndex, setPracticeIndex] = useState(0);
+  const [repeatNext, setRepeatNext] = useState(false);
+  const [batchSize, setBatchSize] = useState(String(run?.count ?? 20));
+  const round = useLiveQuery(async () => run ? (await db.meta.get(run.key))?.value as PracticeRound | undefined ?? null : null, [run?.key]);
+  const batchCandidates = run ? practiceCandidates(entities, run.filter, settings.timezone, new Date(tick)).filter(e => (e.data.sentence + " " + e.data.meaning).toLocaleLowerCase().includes(run.search.trim().toLocaleLowerCase())) : [];
+  const pool = roundPool(batchCandidates, round);
+  const nextCount = Math.min(Number(batchSize) || 0, pool.available);
+  const validSize = Number.isInteger(Number(batchSize)) && Number(batchSize) > 0;
+  async function nextBatch(reset = false) {
+    if (!run) return;
+    setBusy(true);
+    try {
+      const current = reset ? await resetPracticeRound(run.key, run.roundId) : await ensurePracticeRound(run.key);
+      if (!reset && current.id !== run.roundId) throw new Error("Круг практики изменился. Открой новый набор.");
+      const ids = roundDeck(batchCandidates, Number(batchSize), current, run.mix);
+      if (ids.length) onBatch(ids, {...run, roundId: current.id, count: Number(batchSize)});
+    } finally {setBusy(false);}
+  }
   const practiceById = new Map(exercises(entities).filter(e => !e.note.data.paused).map((e) => [e.id, e]));
   const remainingPractice = practiceIds.slice(practiceIndex)
     .flatMap((id) => { const exercise = practiceById.get(id); return exercise ? [exercise] : []; });
   const ex = practice ? remainingPractice[0] : q.available[0];
-  useEffect(() => setRevealed(false), [ex?.id, ex?.events.length]);
+  useEffect(() => {setRevealed(false); setRepeatNext(false);}, [ex?.id, ex?.events.length]);
   if (!ex)
     return (
       <div className="study-complete">
@@ -1174,7 +1221,12 @@ function Study({
         </p>
         {!practice && <ScheduleStatus q={q} settings={settings} />}
         {!practice && q.practice.length > 0 && <button className="button secondary" onClick={onPractice}>{t("Свободная практика")}</button>}
-        {practice && practiceIds.some(id => practiceById.has(id)) && <button className="button secondary" onClick={() => {setPracticeIndex(0); setCount(0); setRevealed(false);}}>{t("Повторить ещё раз")}</button>}
+        {practice && run && <div className="practice-next-batch">
+          <p>{t("Ещё не пройдено: {0}. Отмечено на повтор: {1}.", [pool.fresh.length, pool.priority.length])}</p>
+          <label>{t("Карточек в следующей порции")}<input type="number" min="1" step="1" value={batchSize} onChange={e => setBatchSize(e.target.value)} /></label>
+          {pool.available > 0 ? <button className="button" disabled={busy || !validSize || round === undefined} onClick={() => void act(() => nextBatch())}>{t("Следующая порция: {0} карточек", [nextCount])}</button>
+            : batchCandidates.length > 0 && <><p>{t("Все карточки этого круга пройдены. Можно начать новый круг.")}</p><button className="button secondary" disabled={busy || !validSize || round === undefined} onClick={() => void act(() => nextBatch(true))}>{t("Начать новый круг")}</button></>}
+        </div>}
         <button className="button" onClick={onClose}>
           {t("Вернуться на главную")}
         </button>
@@ -1270,12 +1322,20 @@ function Study({
           </div>
         </div>
       </div>
+      {practice && <div className="practice-repeat-choice">
+        <label className="practice-check"><input type="checkbox" disabled={busy} checked={repeatNext} onChange={e => setRepeatNext(e.target.checked)} />{t("Повторить в следующей порции")}</label>
+        <p className="field-help">{t("Отметка сохраняется после «Следующая карточка». Без новой отметки пройденная карточка уйдёт из очереди повторов.")}</p>
+      </div>}
       {revealed && (practice ? (
-        <button className="button full practice-next" onClick={() => {
-          setCount((value) => value + 1);
-          setPracticeIndex(practiceIds.indexOf(ex.id) + 1);
-          setRevealed(false);
-        }}>{t("Следующая карточка")}</button>
+        <button className="button full practice-next" disabled={busy} onClick={() => void act(async () => {
+          setBusy(true);
+          try {
+            if (run) await completePracticeCard(run.key, run.roundId, ex.note.id, repeatNext);
+            setCount((value) => value + 1);
+            setPracticeIndex(practiceIds.indexOf(ex.id) + 1);
+            setRevealed(false);
+          } finally {setBusy(false);}
+        })}>{t("Следующая карточка")}</button>
       ) : (
         <>
           <p className="rating-label">

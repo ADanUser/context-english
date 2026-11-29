@@ -281,3 +281,33 @@ export function csv(entities: Entity[]) {
       .join("\r\n")
   );
 }
+
+/** Local-only practice progress: no review events or sync operations. */
+export async function ensurePracticeRound(key: string) {
+  return db.transaction("rw", db.meta, async () => {
+    const previous = await db.meta.get(key);
+    if (previous) return previous.value as import("../shared/practice").PracticeRound;
+    const round: import("../shared/practice").PracticeRound = {id: crypto.randomUUID(), seen: [], repeat: []};
+    await db.meta.put({key, value: round});
+    return round;
+  });
+}
+export async function completePracticeCard(key: string, roundId: string, noteId: string, repeat: boolean) {
+  await db.transaction("rw", db.meta, async () => {
+    const row = await db.meta.get(key);
+    const round = row?.value as import("../shared/practice").PracticeRound | undefined;
+    if (!round || round.id !== roundId) throw new Error("Круг практики изменился. Открой новый набор.");
+    const queue = round.repeat.filter(id => id !== noteId);
+    if (repeat) queue.push(noteId);
+    await db.meta.put({key, value: {...round, seen: [...new Set([...round.seen, noteId])], repeat: queue}});
+  });
+}
+export async function resetPracticeRound(key: string, expectedId?: string) {
+  return db.transaction("rw", db.meta, async () => {
+    const previous = await db.meta.get(key);
+    if (expectedId && previous?.value.id !== expectedId) throw new Error("Круг практики изменился. Открой новый набор.");
+    const round: import("../shared/practice").PracticeRound = {id: crypto.randomUUID(), seen: [], repeat: []};
+    await db.meta.put({key, value: round});
+    return round;
+  });
+}

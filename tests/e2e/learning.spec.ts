@@ -465,7 +465,7 @@ test("free practice works offline with an empty scheduled queue and preserves hi
     await page.getByRole("button", {name: "Следующая карточка"}).click();
   }
   await expect(page.getByRole("heading", {name: "Свободная практика завершена"})).toBeVisible();
-  await page.getByRole("button", {name: "Повторить ещё раз"}).click();
+  await page.getByRole("button", {name: "Начать новый круг"}).click();
   await expect(page.locator(".study-card")).toHaveAttribute("aria-expanded", "false");
   await page.getByRole("button", {name: "Завершить занятие"}).click();
   const grammarQueue = page.locator(".queue-card").filter({has: page.getByRole("heading", {name: "Грамматика в контексте"})});
@@ -590,4 +590,53 @@ test("random twenty cards and manual library selections produce unique mixed pra
   await expect(page.getByLabel("Cards per session")).toBeVisible();
   await page.screenshot({path: `test-results/custom-practice-${test.info().project.name}.png`, fullPage: true});
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test("random batches cover a whole round without repeats before an explicit reset", async ({page}) => {
+  test.setTimeout(90000);
+  const before = await customPracticeAccount(page);
+  await page.getByRole("button", {name: "Выбрать карточки для практики"}).click();
+  await page.getByLabel("Карточек за занятие").fill("20");
+  await page.getByRole("button", {name: "Начать практику", exact: true}).click();
+  const first = await finishCustomPractice(page, 20);
+  await page.getByRole("button", {name: "Следующая порция: 11 карточек", exact: true}).click();
+  const second = await finishCustomPractice(page, 11);
+  for (const card of second) expect(first.has(card)).toBe(false);
+  await expect(page.getByText("Все карточки этого круга пройдены. Можно начать новый круг.")).toBeVisible();
+  await page.getByRole("button", {name: "Начать новый круг", exact: true}).click();
+  await expect(page.locator(".study-front .practice-position")).toHaveText("Карточка 1 из 20");
+  expect((await (await page.request.get("/api/sync/pull")).json()).entities).toEqual(before.entities);
+});
+test("marked cards get priority, overflow survives smaller batches, and unmarked repeats leave the queue", async ({page, context}) => {
+  test.setTimeout(90000);
+  const before = await customPracticeAccount(page);
+  await page.getByRole("button", {name: "Выбрать карточки для практики"}).click();
+  await page.getByLabel("Карточек за занятие").fill("5");
+  await context.setOffline(true);
+  await page.getByRole("button", {name: "Начать практику", exact: true}).click();
+  const marked: string[] = [];
+  for (let i = 0; i < 5; i++) {
+    marked.push((await page.locator(".study-front .study-sentence").innerText()).trim());
+    await page.getByLabel("Повторить в следующей порции", {exact: true}).check();
+    await expect(page.locator(".study-card")).toHaveAttribute("aria-expanded", "false");
+    await page.locator(".study-card").click();
+    await page.getByRole("button", {name: "Следующая карточка", exact: true}).click();
+  }
+  await page.getByLabel("Карточек в следующей порции").fill("2");
+  await page.getByRole("button", {name: "Следующая порция: 2 карточек", exact: true}).click();
+  const repeated = await finishCustomPractice(page, 2);
+  expect([...repeated].sort()).toEqual(marked.slice(0, 2).sort());
+  await page.getByLabel("Карточек в следующей порции").fill("5");
+  await page.getByRole("button", {name: "Следующая порция: 5 карточек", exact: true}).click();
+  const next = await finishCustomPractice(page, 5);
+  expect(marked.filter(card => next.has(card)).sort()).toEqual(marked.slice(2).sort());
+  for (const card of repeated) expect(next.has(card)).toBe(false);
+  await context.setOffline(false);
+  await page.reload();
+  await page.getByRole("button", {name: "Выбрать карточки для практики"}).click();
+  await expect(page.locator(".practice-round-summary")).toContainText("пройдено 7 из 31");
+  await expect(page.locator(".practice-round-summary")).toContainText("Отмечено на повтор: 0");
+  await expect(page.locator(".practice-choice")).toHaveCount(24);
+  await page.screenshot({path: `test-results/practice-round-${test.info().project.name}.png`, fullPage: true});
+  expect((await (await page.request.get("/api/sync/pull")).json()).entities).toEqual(before.entities);
 });

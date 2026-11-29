@@ -335,5 +335,19 @@
   "Повторять выбранные": "Practise selected cards",
   "Выбрать для практики": "Select for practice",
   "Добавлена: {0}": "Added: {0}",
-  "Дата добавления неизвестна": "Addition date unknown"
+  "Дата добавления неизвестна": "Addition date unknown",
+  "В этом круге пройдено {0} из {1}. Ещё не пройдено: {2}. Отмечено на повтор: {3}.": "This round: {0} of {1} completed. Unseen: {2}. Marked for another pass: {3}.",
+  "Следующая порция: сначала отмеченные карточки, затем ещё не пройденные. Пройденные без отметки не повторяются до нового круга.": "The next batch includes marked cards first, then unseen cards. Completed cards without a mark stay out until a new round.",
+  "Не удалось сохранить прогресс практики. Попробуй ещё раз.": "Could not save practice progress. Please try again.",
+  "Круг практики изменился. Открой новый набор.": "This practice round changed. Open a new set.",
+  "Начать новый круг": "Start a new round",
+  "При ручном выборе можно намеренно повторить любые карточки, даже уже пройденные.": "Manual selection lets you deliberately repeat any card, including completed cards.",
+  "Прогресс круга сохраняется на этом устройстве. Для каждого дня, типа и поиска ведётся отдельный круг. Выход из аккаунта или очистка данных сбрасывает его.": "Round progress is saved on this device. Each day, card type and search has its own round. Signing out or clearing app data resets it.",
+  "Очередь этого круга пуста. Начни новый круг, чтобы повторить карточки заново.": "This round has no cards left. Start a new round to practise them again.",
+  "Ещё не пройдено: {0}. Отмечено на повтор: {1}.": "Unseen: {0}. Marked for another pass: {1}.",
+  "Карточек в следующей порции": "Cards in the next batch",
+  "Следующая порция: {0} карточек": "Next batch: {0} cards",
+  "Все карточки этого круга пройдены. Можно начать новый круг.": "All cards in this round are complete. You can start a new round.",
+  "Повторить в следующей порции": "Include in the next batch",
+  "Отметка сохраняется после «Следующая карточка». Без новой отметки пройденная карточка уйдёт из очереди повторов.": "Your choice is saved when you press “Next card”. Unless marked again, a completed card leaves the repeat queue."
 }
