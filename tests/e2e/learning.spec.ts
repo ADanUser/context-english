@@ -3,9 +3,9 @@ async function nextPracticeCard(page: Page) {
   const button = page.getByRole("button", {name: "Следующая карточка", exact: true});
   try {
     // Finish the flip before scrolling past its transformed faces in WebKit.
-    await expect.poll(() => page.locator(".study-card-inner").evaluate(element =>
+    await expect.poll(() => page.locator(".study-back").evaluate(element =>
       new DOMMatrix(getComputedStyle(element).transform).m11,
-    )).toBeLessThan(-0.9999);
+    )).toBeGreaterThan(0.9999);
     await button.evaluate(element => {
       const rect = element.getBoundingClientRect();
       window.scrollTo(scrollX, scrollY + rect.top - (innerHeight - rect.height) / 2);
@@ -18,7 +18,9 @@ async function nextPracticeCard(page: Page) {
       height: innerHeight, scroll: scrollY, pageHeight: document.documentElement.scrollHeight,
       clientHeight: document.documentElement.clientHeight, bodyHeight: document.body.clientHeight,
       viewport: window.visualViewport ? {height: visualViewport!.height, offset: visualViewport!.offsetTop, scale: visualViewport!.scale} : null,
-      focus: document.activeElement?.tagName,
+      focus: document.activeElement?.outerHTML.slice(0, 400),
+      scrollingElement: document.scrollingElement?.tagName,
+      roots: [document.documentElement, document.body, document.querySelector("#root"), document.querySelector(".app"), document.querySelector(".main-wrap"), document.querySelector("main")].map(el => el && ({tag: el.className || el.tagName, height: el.clientHeight, scrollHeight: el.scrollHeight, overflow: getComputedStyle(el).overflow, rect: el.getBoundingClientRect().toJSON()})),
       button: document.querySelector(".practice-next")?.getBoundingClientRect().toJSON(),
       card: document.querySelector(".study-card")?.getBoundingClientRect().toJSON(),
     })));
@@ -149,7 +151,7 @@ test("manual card, review offline, reload, sync to second device", async ({
     await page.screenshot({path: `test-results/study-front-${test.info().project.name}.png`, fullPage: true});
     await card.click();
     await expect(card).toHaveAttribute("aria-expanded", "true");
-    await expect.poll(() => page.locator(".study-card-inner").evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m11)).toBeLessThan(-0.9999);
+    await expect.poll(() => page.locator(".study-back").evaluate(el => new DOMMatrix(getComputedStyle(el).transform).m11)).toBeGreaterThan(0.9999);
     await page.screenshot({path: `test-results/study-back-${test.info().project.name}.png`, fullPage: true});
     await expect(page.locator(".study-back .study-sentence")).toHaveText("I had had lunch.");
     await expect(page.locator(".ratings button")).toHaveCount(3);
