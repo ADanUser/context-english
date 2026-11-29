@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync, existsSync, readdirSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import {
+  stampNoteCreation,
   type Entity,
   type Operation,
   type Conflict,
@@ -102,8 +103,9 @@ export class Store {
         if (prior) return JSON.parse(prior.result);
         if (op.kind === "review" && (op.deleted || op.baseRev !== 0))
           throw new Error("Review events are immutable");
-        const data = op.deleted ? op.data : validateData(op.kind, op.data);
+        let data = op.deleted ? op.data : validateData(op.kind, op.data);
         const current = this.get(op.entityId);
+        if (op.kind === "note") data = stampNoteCreation(data, current, op.at);
         if (current && current.kind !== op.kind)
           throw new Error("Entity kind cannot change");
         const proposed: Entity = {

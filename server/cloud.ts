@@ -235,7 +235,7 @@ export async function createCloudApp(
       bytes += size;
     }
     return {
-      entities,
+      entities: await store.recoverCreationDates(entities),
       nextCursor:
         entities.length &&
         (rows.length === 100 || entities.length < rows.length)

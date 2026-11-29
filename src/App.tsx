@@ -1,4 +1,5 @@
 import { useI18n } from "./i18n";
+import { addedPerDay, creationDay, practiceCandidates, practiceDeck, type PracticeFilter } from "../shared/practice";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useRegisterSW } from "virtual:pwa-register/react";
@@ -134,8 +135,14 @@ export default function App() {
   } | null>(null);
   const [session, setSession] = useState<"word" | "grammar" | null>(null);
   const [practice, setPractice] = useState(false);
+  const [practiceSetup, setPracticeSetup] = useState<PracticeFilter | null>(null);
+  const [manualSelection, setManualSelection] = useState<string[]>([]);
+  const [deck, setDeck] = useState<string[] | undefined>();
+  const [sessionRun, setSessionRun] = useState(0);
   function startSession(type: "word" | "grammar", free = false) {
-    setPractice(free);
+    if (free) { setPracticeSetup({type, scope: "all"}); return; }
+    setPractice(false);
+    setDeck(undefined);
     setSession(type);
   }
   const [login, setLogin] = useState(false);
@@ -207,7 +214,9 @@ export default function App() {
   const nextDue = [word.nextDue, grammar.nextDue]
     .filter((date): date is Date => date !== null)
     .sort((a, b) => +a - +b)[0];
-  const today = dayKey(new Date(), settings.timezone);
+  const today = dayKey(new Date(clock), settings.timezone);
+  const additions = addedPerDay(entities, settings.timezone);
+  const addedToday = additions.get(today) ?? 0;
   const reviews = active.filter((e) => e.kind === "review");
   const done = reviews.filter(
     (e) => dayKey(e.data.at, settings.timezone) === today,
@@ -366,12 +375,13 @@ export default function App() {
           )}
           {session ? (
             <Study
-              key={session + ":" + practice}
+              key={session + ":" + practice + ":" + sessionRun}
               type={session}
               practice={practice}
+              deck={deck}
               entities={entities}
               settings={settings}
-              onClose={() => setSession(null)}
+              onClose={() => {setSession(null); setPage("today");}}
               onPractice={() => startSession(session, true)}
               act={act}
             />
@@ -480,11 +490,17 @@ export default function App() {
                     <h2>{t("Учись в своём темпе")}</h2>
                     <p>{t("По расписанию — приложение выбирает упражнения по твоим прошлым оценкам. Дата следующего повторения появляется после ответа.")}</p>
                     <p>{t("Свободная практика — повторяй любые активные карточки без ожидания. Расписание, дневной лимит и статистика занятий не меняются.")}</p>
+                    <button className="button secondary" onClick={() => setPracticeSetup({type: "all", scope: "all"})}>{t("Выбрать карточки для практики")}</button>
                     <button className="text-button" onClick={() => setPage("settings")}>
                       {t("Как работает дневной лимит")}
                     </button>
                   </section>
                   <div className="metrics">
+                    <div>
+                      <button className="today-added" disabled={!addedToday} onClick={() => setPracticeSetup({type: "all", scope: "today"})} aria-label={t("Добавлено сегодня: {0}. Повторять эти карточки", [addedToday])}>
+                        <strong>{addedToday}</strong><span>{t("добавлено сегодня")}</span>
+                      </button>
+                    </div>
                     <div>
                       <span className="metric-icon green">
                         <Layers size={20} />
@@ -515,6 +531,7 @@ export default function App() {
                       </div>
                     </div>
                   </div>
+                  <AdditionCalendar entities={entities} settings={settings} now={clock} onDay={(day) => setPracticeSetup({type: "all", scope: "day", day})} />
                   <div className="section-heading">
                     <h2>{t("Твои занятия")}</h2>
                     <span>{t("Один контекст — одно открытие")}</span>
@@ -613,6 +630,10 @@ export default function App() {
                   now={clock}
                   onEdit={(e) => setEditor({ note: e.data, id: e.id })}
                   onAdd={add}
+                  onPractice={(ids) => {
+                    setPracticeSetup({type: "all", scope: "all"});
+                    setManualSelection(ids);
+                  }}
                   act={act}
                 />
               )}
@@ -674,6 +695,14 @@ export default function App() {
           </button>
         ))}
       </nav>
+      {practiceSetup && (
+        <PracticeSetup initial={practiceSetup} initialSelected={manualSelection} entities={entities} settings={settings} now={clock}
+          onClose={() => {setPracticeSetup(null); setManualSelection([]);}}
+          onStart={(ids) => {
+            setDeck(ids); setPractice(true); setSession(practiceSetup.type === "grammar" ? "grammar" : "word");
+            setSessionRun(value => value + 1); setPracticeSetup(null); setManualSelection([]);
+          }} />
+      )}
       {editor && (
         <Modal
           title={editor.id ? t("Изменить карточку") : t("Новая карточка")}
@@ -978,6 +1007,101 @@ function NoteEditor({
     </form>
   );
 }
+function calendarDayLabel(day: string, locale: string) {
+  const date = new Date(day + "T12:00:00Z");
+  return Number.isFinite(+date) ? new Intl.DateTimeFormat(locale, {dateStyle: "long", timeZone: "UTC"}).format(date) : day;
+}
+function AdditionCalendar({ entities, settings, now, onDay }: {
+  entities: Entity[]; settings: Settings; now: number; onDay: (day: string) => void;
+}) {
+  const {t, locale} = useI18n();
+  const today = dayKey(new Date(now), settings.timezone);
+  const [month, setMonth] = useState(today.slice(0, 7));
+  const [year, number] = month.split("-").map(Number);
+  const first = new Date(Date.UTC(year, number - 1, 1));
+  const offset = (first.getUTCDay() + 6) % 7;
+  const length = new Date(Date.UTC(year, number, 0)).getUTCDate();
+  const days = addedPerDay(entities, settings.timezone);
+  const unknown = entities.filter(e => e.kind === "note" && !creationDay(e, settings.timezone)).length;
+  const changeMonth = (delta: number) => setMonth(new Date(Date.UTC(year, number - 1 + delta, 1)).toISOString().slice(0, 7));
+  return <section className="panel addition-calendar">
+    <h2>{t("Когда добавлены карточки")}</h2>
+    <p>{t("Число под датой — сколько карточек добавлено в этот день, а не сколько нужно изучить. Нажми на день, чтобы повторять только его карточки.")}</p>
+    <div className="calendar-month">
+      <button className="button secondary" aria-label={t("Предыдущий месяц")} onClick={() => changeMonth(-1)}>‹</button>
+      <strong aria-live="polite">{new Intl.DateTimeFormat(locale, {month: "long", year: "numeric", timeZone: "UTC"}).format(first)}</strong>
+      <button className="button secondary" aria-label={t("Следующий месяц")} onClick={() => changeMonth(1)}>›</button>
+    </div>
+    <div className="calendar-grid">
+      {Array.from({length: 7}, (_, i) => <span className="calendar-weekday" key={i}>{new Intl.DateTimeFormat(locale, {weekday: "short", timeZone: "UTC"}).format(new Date(Date.UTC(2024, 0, 1 + i)))}</span>)}
+      {Array.from({length: offset}, (_, i) => <span key={"empty-" + i} />)}
+      {Array.from({length}, (_, index) => {
+        const day = month + "-" + String(index + 1).padStart(2, "0"), count = days.get(day) ?? 0;
+        return <button key={day} className={"calendar-day" + (day === today ? " is-today" : "")} disabled={!count} aria-current={day === today ? "date" : undefined}
+          aria-label={t("{0}: добавлено {1} карточек", [calendarDayLabel(day, locale), count])} onClick={() => onDay(day)}>
+          <span>{index + 1}</span><strong>{count || "·"}</strong>
+        </button>;
+      })}
+    </div>
+    <p className="field-help">{t("Дни считаются в часовом поясе: ")}{settings.timezone}{" · "}{t("Удалённые карточки учитываются в истории добавлений, но не участвуют в практике.")}</p>
+    {unknown > 0 && <p className="field-help">{t("У {0} старых карточек дата добавления неизвестна. Они не включены в календарь; редактирование не считается добавлением.", [unknown])}</p>}
+  </section>;
+}
+function PracticeSetup({ initial, initialSelected, entities, settings, now, onClose, onStart }: {
+  initial: PracticeFilter; initialSelected: string[]; entities: Entity[]; settings: Settings; now: number;
+  onClose: () => void; onStart: (ids: string[]) => void;
+}) {
+  const {t, locale} = useI18n();
+  const [filter, setFilter] = useState(initial);
+  const [manual, setManual] = useState(initialSelected.length > 0);
+  const [selected, setSelected] = useState(new Set(initialSelected));
+  const [limit, setLimit] = useState("20");
+  const [mix, setMix] = useState(true);
+  const [search, setSearch] = useState("");
+  const candidates = practiceCandidates(entities, filter, settings.timezone, new Date(now));
+  const shown = candidates.filter(e => (e.data.sentence + " " + e.data.meaning).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase()));
+  const count = manual ? candidates.filter(e => selected.has(e.id)).length : Math.min(Number(limit) || 0, shown.length);
+  const valid = count > 0 && (manual || (Number.isInteger(Number(limit)) && Number(limit) > 0));
+  const updateFilter = (next: PracticeFilter) => {setFilter(next); setSelected(new Set()); setSearch("");};
+  return <Modal title={t("Настроить свободную практику")} onClose={onClose}>
+    <div className="practice-setup">
+      <p>{t("Выбери набор карточек. Эта практика не меняет расписание, оценки и дневной лимит. На каждую карточку — одно упражнение с пропуском.")}</p>
+      <div className="form-row">
+        <label>{t("Какие карточки")}<select aria-label={t("Какие карточки")} value={filter.scope} onChange={e => updateFilter({...filter, scope: e.target.value as PracticeFilter["scope"], day: filter.day ?? dayKey(new Date(now), settings.timezone)})}>
+          <option value="all">{t("Вся коллекция")}</option><option value="today">{t("Добавленные сегодня")}</option><option value="day">{t("Добавленные в выбранный день")}</option>
+        </select></label>
+        <label>{t("Тип карточек")}<select aria-label={t("Тип карточек")} value={filter.type} onChange={e => updateFilter({...filter, type: e.target.value as PracticeFilter["type"]})}>
+          <option value="all">{t("Слова и грамматика вместе")}</option><option value="word">{t("Слова")}</option><option value="grammar">{t("Грамматика")}</option>
+        </select></label>
+      </div>
+      {filter.scope === "day" && <label>{t("Дата добавления")}<input type="date" value={filter.day ?? ""} onChange={e => updateFilter({...filter, day: e.target.value})} /></label>}
+      {filter.scope !== "all" && <p className="practice-day-label">{t("День добавления: {0}", [calendarDayLabel(filter.scope === "today" ? dayKey(new Date(now), settings.timezone) : filter.day || dayKey(new Date(now), settings.timezone), locale)])}</p>}
+      <p className="field-help">{t("Доступно карточек: {0}. Удалённые и приостановленные не включены.", [candidates.length])}</p>
+      <fieldset className="practice-method"><legend>{t("Как выбрать набор")}</legend>
+        <label><input type="radio" name="practice-method" checked={!manual} onChange={() => setManual(false)} />{t("Случайные карточки")}</label>
+        <label><input type="radio" name="practice-method" checked={manual} onChange={() => setManual(true)} />{t("Отметить вручную")}</label>
+      </fieldset>
+      {!manual && <div className="practice-limit">
+        <label>{t("Карточек за занятие")}<input type="number" min="1" step="1" value={limit} onChange={e => setLimit(e.target.value)} /></label>
+        <button className="button secondary" onClick={() => setLimit(String(shown.length))}>{t("Все доступные")}</button>
+        <p className="field-help">{t("Если указано больше, чем есть, возьмём все доступные. Повторов одной карточки в наборе не будет.")}</p>
+      </div>}
+      <label className="practice-check"><input type="checkbox" checked={mix} onChange={e => setMix(e.target.checked)} />{t("Перемешать порядок карточек")}</label>
+      <label>{t("Поиск в наборе")}<input type="search" value={search} onChange={e => setSearch(e.target.value)} placeholder={t("Слово, предложение или перевод")} /></label>
+      {manual && <div className="inline-actions"><button className="text-button" onClick={() => setSelected(previous => new Set([...previous, ...shown.map(e => e.id)]))}>{t("Выбрать все найденные")}</button><button className="text-button" onClick={() => setSelected(new Set())}>{t("Снять выбор")}</button></div>}
+      <div className="practice-pool">
+        {!shown.length && <p>{t("В этом наборе нет подходящих карточек. Измени день, тип или поиск.")}</p>}
+        {shown.map(e => <label key={e.id} className="practice-choice">
+          {manual && <input type="checkbox" checked={selected.has(e.id)} onChange={() => setSelected(previous => {const next = new Set(previous); if (next.has(e.id)) next.delete(e.id); else next.add(e.id); return next;})} />}
+          <span><strong>{e.data.sentence}</strong><small>{e.data.meaning}</small></span>
+        </label>)}
+      </div>
+      <p className="practice-planned" aria-live="polite">{t("В занятии будет карточек: {0}", [valid ? count : 0])}</p>
+      <button className="button full" disabled={!valid} onClick={() => onStart(practiceDeck(manual ? candidates : shown, Number(limit), mix, manual ? selected : undefined))}>{t("Начать практику")}</button>
+    </div>
+  </Modal>;
+}
+
 function dueDate(date: Date, locale: string, timezone: string) {
   return new Intl.DateTimeFormat(locale, {
     dateStyle: "medium", timeStyle: "short", timeZone: timezone,
@@ -1000,6 +1124,7 @@ function ScheduleStatus({ q, settings }: {
 function Study({
   type,
   practice = false,
+  deck,
   entities,
   settings,
   onClose,
@@ -1008,6 +1133,7 @@ function Study({
 }: {
   type: "word" | "grammar";
   practice?: boolean;
+  deck?: string[];
   entities: Entity[];
   settings: Settings;
   onClose: () => void;
@@ -1024,9 +1150,9 @@ function Study({
     return () => clearInterval(t);
   }, []);
   const q = queues(entities, settings, type, new Date(tick));
-  const [practiceIds] = useState(() => q.practice.map((e) => e.id));
+  const [practiceIds] = useState(() => deck ?? q.practice.filter(e => e.mode === "cloze").map((e) => e.id));
   const [practiceIndex, setPracticeIndex] = useState(0);
-  const practiceById = new Map(q.practice.map((e) => [e.id, e]));
+  const practiceById = new Map(exercises(entities).filter(e => !e.note.data.paused).map((e) => [e.id, e]));
   const remainingPractice = practiceIds.slice(practiceIndex)
     .flatMap((id) => { const exercise = practiceById.get(id); return exercise ? [exercise] : []; });
   const ex = practice ? remainingPractice[0] : q.available[0];
@@ -1048,7 +1174,7 @@ function Study({
         </p>
         {!practice && <ScheduleStatus q={q} settings={settings} />}
         {!practice && q.practice.length > 0 && <button className="button secondary" onClick={onPractice}>{t("Свободная практика")}</button>}
-        {practice && q.practice.length > 0 && <button className="button secondary" onClick={() => {setPracticeIndex(0); setCount(0); setRevealed(false);}}>{t("Повторить ещё раз")}</button>}
+        {practice && practiceIds.some(id => practiceById.has(id)) && <button className="button secondary" onClick={() => {setPracticeIndex(0); setCount(0); setRevealed(false);}}>{t("Повторить ещё раз")}</button>}
         <button className="button" onClick={onClose}>
           {t("Вернуться на главную")}
         </button>
@@ -1063,7 +1189,7 @@ function Study({
       {practice && <div className="practice-notice"><strong>{t("Свободная практика")}</strong><p>{t("Без оценок и изменений расписания. Переверни карточку, проверь себя и переходи дальше.")}</p></div>}
       <div className="study-meta">
         <span>
-          {type === "word" ? t("СЛОВА И ВЫРАЖЕНИЯ") : t("ГРАММАТИКА")}
+          {(practice ? ex.note.data.type : type) === "word" ? t("СЛОВА И ВЫРАЖЕНИЯ") : t("ГРАММАТИКА")}
         </span>
         <span>
           {t("Сделано ")}
@@ -1095,6 +1221,7 @@ function Study({
             id="study-front"
             aria-hidden={revealed}
           >
+            {practice && <p className="practice-position">{t("Карточка {0} из {1}", [count + 1, count + remainingPractice.length])}</p>}
             <span className="tag">
               {ex.mode === "cloze"
                 ? t("Вспомни пропущенное")
@@ -1113,6 +1240,7 @@ function Study({
             id="study-back"
             aria-hidden={!revealed}
           >
+            {practice && <p className="practice-position">{t("Карточка {0} из {1}", [count + 1, count + remainingPractice.length])}</p>}
             <span className="tag">{t("Ответ")}</span>
             <p className="study-sentence">
               <Sentence note={n} />
@@ -1201,6 +1329,7 @@ function Library({
   now,
   onEdit,
   onAdd,
+  onPractice,
   act,
 }: {
   entities: Entity[];
@@ -1208,9 +1337,12 @@ function Library({
   now: number;
   onEdit: (e: Entity) => void;
   onAdd: (t?: "word" | "grammar") => void;
+  onPractice: (ids: string[]) => void;
   act: Action;
 }) {
   const { t, locale } = useI18n();
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const usableSelection = entities.filter(e => selected.has(e.id) && e.kind === "note" && !e.deleted && !e.data.paused).map(e => e.id);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
   const [tag, setTag] = useState("");
@@ -1286,6 +1418,11 @@ function Library({
           ))}
         </select>
       </div>
+      {usableSelection.length > 0 && <div className="selection-toolbar">
+        <span>{t("Выбрано карточек: {0}", [usableSelection.length])}</span>
+        <button className="button" onClick={() => onPractice(usableSelection)}>{t("Повторять выбранные")}</button>
+        <button className="text-button" onClick={() => setSelected(new Set())}>{t("Снять выбор")}</button>
+      </div>}
       {!shown.length ? (
         <Empty
           icon={<Layers />}
@@ -1306,6 +1443,8 @@ function Library({
         <div className="library-grid">
           {shown.map((e) => (
             <article className="note-card" key={e.id}>
+              <label className="card-select"><input type="checkbox" disabled={e.data.paused} checked={selected.has(e.id)}
+                onChange={() => setSelected(previous => {const next = new Set(previous); if (next.has(e.id)) next.delete(e.id); else next.add(e.id); return next;})} />{t("Выбрать для практики")}</label>
               <div className="queue-top">
                 <span className="tag">
                   {e.data.type === "word" ? t("СЛОВО") : t("ГРАММАТИКА")}
@@ -1349,6 +1488,7 @@ function Library({
               </p>
               <p className="muted">{e.data.meaning}</p>
               <div className="card-schedule">
+                <p>{creationDay(e, settings.timezone) ? t("Добавлена: {0}", [calendarDayLabel(creationDay(e, settings.timezone)!, locale)]) : t("Дата добавления неизвестна")}</p>
                 <strong>{t("Расписание повторений")}</strong>
                 {(schedules.get(e.id) ?? []).map((exercise) => (
                   <p key={exercise.id}>

@@ -2,6 +2,7 @@ import { z } from "zod";
 export const noteSchema = z
   .object({
     type: z.enum(["word", "grammar"]),
+    createdAt: z.string().datetime().optional(),
     sentence: z.string().min(1).max(5000),
     start: z.number().int().nonnegative(),
     end: z.number().int().positive(),
@@ -146,4 +147,15 @@ export function dayKey(at: string | Date, tz: string) {
     month: "2-digit",
     day: "2-digit",
   }).format(new Date(at));
+}
+
+/** Legacy first revisions have an exact creation time; edits do not. */
+export function noteCreatedAt(entity: Entity | undefined): string | undefined {
+  if (!entity || entity.kind !== "note") return undefined;
+  const date = entity.data?.createdAt ?? (entity.rev === 1 && !entity.deleted ? entity.updatedAt : undefined);
+  return typeof date === "string" && Number.isFinite(Date.parse(date)) ? date : undefined;
+}
+export function stampNoteCreation(data: any, previous: Entity | undefined, at: string) {
+  const createdAt = noteCreatedAt(previous) ?? data?.createdAt ?? (!previous ? at : undefined);
+  return createdAt ? {...data, createdAt} : data;
 }

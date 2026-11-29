@@ -2,6 +2,8 @@ import postgres from "postgres";
 import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import {
+  stampNoteCreation,
+  noteCreatedAt,
   type Entity,
   type Operation,
   type Conflict,
@@ -60,19 +62,31 @@ export class CloudStore {
     public db: DB,
     public userId: string,
   ) {}
+  async recoverCreationDates(entities: Entity[]) {
+    const missing = entities.filter(e => e.kind === "note" && !noteCreatedAt(e));
+    if (!missing.length) return entities;
+    const wanted = new Set(missing.map(e => e.id));
+    const dates = new Map<string, string>();
+    const rows = await this.db.query(`WITH snapshots AS (
+      SELECT CASE WHEN jsonb_typeof(data)='string' THEN (data #>> '{}')::jsonb ELSE data END AS payload
+      FROM context_backups WHERE user_id=$1
+    ) SELECT item->>'id' AS id,
+      COALESCE(item->'data'->>'createdAt', CASE WHEN item->>'rev'='1' AND item->>'deleted'='false' THEN item->>'updatedAt' END) AS created_at
+      FROM snapshots CROSS JOIN LATERAL jsonb_array_elements(CASE WHEN jsonb_typeof(payload)='array' THEN payload ELSE '[]'::jsonb END) AS item
+      WHERE item->>'kind'='note' AND item->>'id' IN (SELECT jsonb_array_elements_text($2::text::jsonb))`, [this.userId, JSON.stringify([...wanted])]);
+    for (const row of rows) {
+      const date = row.created_at;
+      if (typeof date === "string" && Number.isFinite(Date.parse(date)) && (!dates.has(row.id) || date < dates.get(row.id)!)) dates.set(row.id, date);
+    }
+    return entities.map(e => dates.has(e.id) ? {...e, data: {...e.data, createdAt: dates.get(e.id)}} : e);
+  }
   async all() {
-    return (
-      await this.db.query("SELECT * FROM context_entities WHERE user_id=$1", [
-        this.userId,
-      ])
-    ).map(entity);
+    const rows = await this.db.query("SELECT * FROM context_entities WHERE user_id=$1", [this.userId]);
+    return this.recoverCreationDates(rows.map(entity));
   }
   async get(id: string) {
-    const r = await this.db.query(
-      "SELECT * FROM context_entities WHERE user_id=$1 AND id=$2",
-      [this.userId, id],
-    );
-    return r[0] ? entity(r[0]) : undefined;
+    const rows = await this.db.query("SELECT * FROM context_entities WHERE user_id=$1 AND id=$2", [this.userId, id]);
+    return rows[0] ? (await this.recoverCreationDates([entity(rows[0])]))[0] : undefined;
   }
   async put(e: Entity) {
     await this.db.query(
@@ -109,8 +123,9 @@ export class CloudStore {
         }
         if (op.kind === "review" && (op.deleted || op.baseRev !== 0))
           throw new Error("Review events are immutable");
-        const data = op.deleted ? op.data : validateData(op.kind, op.data);
+        let data = op.deleted ? op.data : validateData(op.kind, op.data);
         const current = await scoped.get(op.entityId);
+        if (op.kind === "note") data = stampNoteCreation(data, current, op.at);
         if (current && current.kind !== op.kind)
           throw new Error("Entity kind cannot change");
         const proposed: Entity = {
