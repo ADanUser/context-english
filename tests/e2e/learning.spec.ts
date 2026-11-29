@@ -4,6 +4,7 @@ async function nextPracticeCard(page: Page) {
   try {
     // Linux WebKit's automation scroll can stop at the preceding 3D card.
     // Native scrolling preserves the real visibility and hit-target checks.
+    await button.focus();
     await button.evaluate(element => element.scrollIntoView({block: "center", inline: "nearest"}));
     await expect(button).toBeInViewport();
     await button.click({timeout: 10000});
@@ -11,6 +12,9 @@ async function nextPracticeCard(page: Page) {
   catch (error) {
     console.log("Practice layout", await page.evaluate(() => ({
       height: innerHeight, scroll: scrollY, pageHeight: document.documentElement.scrollHeight,
+      clientHeight: document.documentElement.clientHeight, bodyHeight: document.body.clientHeight,
+      viewport: window.visualViewport ? {height: visualViewport!.height, offset: visualViewport!.offsetTop, scale: visualViewport!.scale} : null,
+      focus: document.activeElement?.tagName,
       button: document.querySelector(".practice-next")?.getBoundingClientRect().toJSON(),
       card: document.querySelector(".study-card")?.getBoundingClientRect().toJSON(),
     })));

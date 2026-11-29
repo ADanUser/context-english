@@ -1,6 +1,6 @@
 import { useI18n } from "./i18n";
 import { addedPerDay, creationDay, practiceCandidates, practiceDeck, type PracticeFilter, type PracticeRun, type PracticeRound, practiceRoundKey, roundPool, roundDeck } from "../shared/practice";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useLiveQuery } from "dexie-react-hooks";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import {
@@ -83,8 +83,10 @@ function Modal({
 }) {
   const { t } = useI18n();
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    ref.current?.showModal();
+  useLayoutEffect(() => {
+    const dialog = ref.current;
+    dialog?.showModal();
+    return () => {if (dialog?.open) dialog.close();};
   }, []);
   return (
     <dialog
@@ -1117,7 +1119,9 @@ function PracticeSetup({ initial, initialSelected, entities, settings, now, onCl
       </div>
       <p className="practice-planned" aria-live="polite">{t("В занятии будет карточек: {0}", [valid ? count : 0])}</p>
       {error && <p role="alert">{error}</p>}
-      <button className="button full" disabled={!valid} onClick={() => {
+      <button className="button full" disabled={!valid} onClick={(event) => {
+        event.currentTarget.focus();
+        if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
         setStarting(true); setError("");
         void ensurePracticeRound(key).then(current => {
           const ids = manual ? practiceDeck(candidates, Number(limit), mix, selected) : roundDeck(shown, Number(limit), current, mix);
